@@ -1,0 +1,2 @@
+-keep class com.heartalborada.collection_down.Native { *; }
+-keep class com.alexmercerind.** { *; }

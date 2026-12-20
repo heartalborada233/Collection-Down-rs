@@ -1,0 +1,88 @@
+# Collection Down 图形界面
+
+Flutter 负责视图和交互，Rust 负责收藏集与装扮查询、下载、持久化和媒体处理。Windows 和 Android 使用独立的导航、控件和系统集成。其余平台留待后续适配。
+
+## 从源码构建
+
+在仓库根目录打开 PowerShell。当前验证环境为 Flutter 3.50.1、Dart 3.14、Rust 1.99.1、JDK 21。Windows 需安装 Visual Studio 的“使用 C++ 的桌面开发”工作负载与 Windows SDK。Android 需安装 Android SDK、NDK 27.3.13750724 和 CMake，测试所用的 Android SDK CMake 版本为 3.22.1。用 `flutter doctor -v` 检查本地 SDK 路径和编译器。
+
+```powershell
+rustup toolchain install stable-x86_64-pc-windows-msvc
+rustup target add --toolchain stable-x86_64-pc-windows-msvc aarch64-linux-android x86_64-linux-android
+cargo +stable-msvc install cargo-ndk --version 4.1.2 --locked
+.\scripts\build-gui.ps1 -AndroidAbi both
+```
+
+仅构建 Windows 时只需第一条 Rust 安装命令和 `.\scripts\build-gui.ps1 -Platform windows`。仅构建手机 APK 时可用 `.\scripts\build-gui.ps1 -Platform android -AndroidAbi arm64`。脚本会恢复 PowerShell 原先的工具链和工作目录。
+
+产物放在根目录的 `dist`。每个包旁边有一份 SHA-256 文件。解压 Windows ZIP 时保留完整的 DLL、`data` 和资源目录。Android 实机使用 `arm64` 包，x86_64 模拟器使用 `x64` 包。首版最低 Android 版本为 10，未提供 32 位包。
+
+Windows ZIP 未做代码签名。Android 默认使用本机的调试密钥，适合本地测试。如果已有正式签名密钥，在 `app/android/key.properties` 中设置 `storeFile`、`storePassword`、`keyAlias` 和 `keyPassword`。相对的密钥路径以 `app/android` 为基准。请勿提交密钥和密码文件。
+
+## 使用与交互
+
+- Windows 使用 Flutter 和 Fluent UI。标题栏中的菜单按钮或 `Alt+M` 可以收放导航栏。最小化保留任务栏按钮和正在运行的任务。关闭时如有活动下载或无法保存的设置，选择“返回”可继续使用，选择“退出”才会关闭进程。
+- 设置页的主题、目录与开关在修改后写入配置，数字在停输 400 毫秒、失去焦点或按 `Ctrl+S` 后尝试保存。校验失败会保留输入并显示范围，写入失败可重试。
+- `Ctrl+L`、`Ctrl+J`、`Ctrl+,` 分别打开搜索、下载和设置，`F5` 刷新搜索或详情。详情页按 `Shift+F10` 打开资源菜单，`Ctrl+A` 全选，`Ctrl+D` 核对下载。视频预览支持空格暂停或播放、左右方向键跳转、`M` 静音。
+- 搜索页可选择或拖入分享二维码图片，也可用 `Ctrl+V` 粘贴截图。只解析哔哩哔哩收藏集的 `digital-card/home?act_id=…` 和装扮的 `suit/detail?id=…` 链接，`b23.tv` 短链接只解析一次跳转。图片在本机识别，普通文本粘贴仍由输入框处理。
+- Windows 和 Android 的关键词搜索共用瀑布流。页面接近末尾时追加下一批，按资源类型和 ID 去重，空批次或整批重复时停止。CSV 按列表追加，达到本地索引总数时停止。续载失败后已加载内容仍可用，用户可点击“重试”。
+- Windows 的竖图和方图在空间足够时与标题并排显示。点击图片或键盘聚焦后按 `Enter` 可打开预览。鼠标滚轮每格有短暂缓动，关闭系统动画后直接定位。
+- 封面和资源缩略图按控件宽度和屏幕像素比选择尺寸。在 B 站图片主机的 `/bfs/` 路径上，例如原链接以 `.png` 结尾，列表可请求 `.png@96w_144h.webp`。完整预览和下载使用原资源。缩放请求被明确拒绝时可回退到原地址，网络错误或限流时保留占位，避免额外下载大文件。
+
+## 日常开发
+
+CMake 和 Gradle 会在构建时调用 Cargo 并把相应架构的动态库放入应用包。常规构建使用仓库中已有的桥接代码。只有修改 Rust 对外接口时才需要重新生成。
+
+```powershell
+$env:RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-msvc"
+Set-Location app
+flutter pub get --enforce-lockfile
+flutter run -d windows
+# Android 可用 flutter devices 查看设备 ID，然后执行 flutter run -d 设备ID
+```
+
+在 `app` 目录重新生成桥接代码和图标时可分别运行这些命令。
+
+```powershell
+cargo install cargo-expand --version 1.0.130 --locked
+cargo install flutter_rust_bridge_codegen --version 2.13.0 --locked
+flutter_rust_bridge_codegen generate
+flutter test --no-pub tool/icons_test.dart
+```
+
+## 验证
+
+从仓库根目录运行。Rust 工作区包含访问 B 站的接口测试，离线时可给测试命令增加 `-- --skip bili::core::tests`。
+
+```powershell
+$env:RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-msvc"
+cargo fmt --all --check
+cargo clippy --workspace --locked --all-targets -- -D warnings
+cargo test --workspace --locked
+cargo build --locked -p collection_bridge
+Set-Location app
+flutter analyze --no-pub
+flutter test --no-pub
+flutter test --no-pub --dart-define=BRIDGE_DLL=../target/debug/collection_bridge.dll --dart-define=LIVE_CATALOG=true test/native_test.dart
+```
+
+默认 Flutter 测试不依赖真实网络。最后一条命令会调用真实 DLL，检查 CSV、关键词搜索、收藏集与装扮详情、下载确认、视频链接，以及两档缩略图与完整原图的尺寸、缓存路径与字节数。它使用 `target` 下独立的数据目录，读取现有配置，不写入用户下载目录。界面测试可加 `--dart-define=UI_SCREENSHOTS=true` 导出各尺寸界面到 `target`，本地可用字体会影响截图。
+
+[Windows 界面自查](../docs/windows-ui-verification.md)记录了两轮报告、侧栏动画的逐帧检查、键盘路径、截图及尚未完成的实机验证。
+
+## 代码和数据
+
+| 模块 | 职责 |
+| --- | --- |
+| `crates/core` | 两种界面共用的接口、资源树、分片和动画渲染。启用 `gui` 后提供 SQLite 任务表和预览缓存 |
+| `crates/tui` | 终端前端及独立调度循环，保留根目录的 `cargo run --locked --release` 用法 |
+| `app/rust` | Flutter Rust Bridge、Tokio 运行时、队列事件流和 Android JNI 入口 |
+| `app/lib/core` | Riverpod 状态、查询取消、资源多选、任务控制和设置 |
+| `app/lib/platforms` | Fluent 导航与快捷键、Material 3 手机底栏与平板侧栏 |
+| `app/lib/features` | 搜索、详情、预览、下载和设置 |
+| `app/windows/runner` | 单实例、窗口标题栏与系统命令、拖放、剪贴板、DPI 和关闭行为 |
+| `app/android/app/src/main/kotlin` | 用户发起的数据传输任务、前台服务、进度通知、MediaStore 及 SAF 目录授权 |
+
+Windows 与终端版共用 `collection-down-rs/config.toml`。应用数据目录另存主题、`tasks.sqlite` 和 `previews`。Android 的配置、任务数据库及临时分片放在应用私有空间。默认公开目录是 `Download/Collection Down`，只有下载和渲染完成的文件才会导出。自定义目录使用系统授权，并按任务保存所选位置。授权失效或空间不足时，先修复授权或空间，再在下载页重试。
+
+Android 14 及以上使用用户发起的数据传输任务，Android 10 至 13 使用 `dataSync` 前台服务。应用切至后台时下载由系统组件维护。通知被拒绝时可在应用的下载页查看进度。网络中断后的调度受系统控制。手动暂停保留断点，取消会清理分片。强行停止进程或重启设备后，重新打开应用可检查和恢复队列。应用卸载会清除私有数据。

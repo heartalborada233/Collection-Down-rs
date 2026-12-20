@@ -1,0 +1,14 @@
+/target/
+/dist/
+*.log
+.idea/
+.vscode/
+app/android/app/src/main/jniLibs/
+app/windows/rust/
+app/.gradle/
+.msaa
+.github/skills
+.agents/
+.claude/
+docs/
+skills-lock.json

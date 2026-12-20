@@ -1,0 +1,42 @@
+[package]
+name = "collection-core"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+gui = ["dep:anyhow", "dep:rusqlite", "dep:sha2"]
+
+[dependencies]
+anyhow = { version = "1", optional = true }
+rusqlite = { version = "0.38", features = ["bundled"], optional = true }
+sha2 = { version = "0.10", optional = true }
+csv = "1"
+directories = "6"
+flate2 = "1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+png = "0.18"
+prost = "0.14"
+reqwest = { version = "0.13.5", default-features = false, features = ["gzip", "http2", "system-proxy"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+serde_path_to_error = "0.1.20"
+svgtypes = "0.16"
+tempfile = "3"
+thiserror = "2.0.21"
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread", "fs", "io-util", "sync", "time"] }
+toml = "0.9"
+url = "2.5.9"
+
+# Windows 使用系统的 Schannel，其他平台保留原有的 Rustls 后端。
+[target.'cfg(windows)'.dependencies]
+reqwest = { version = "0.13.5", default-features = false, features = ["native-tls"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
+webpki-roots = "1"
+
+[target.'cfg(not(any(windows, target_os = "android")))'.dependencies]
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
