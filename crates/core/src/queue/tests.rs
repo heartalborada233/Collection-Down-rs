@@ -262,3 +262,23 @@ async fn scheduler_interruption_never_resumes_a_user_paused_task() -> Result<()>
     assert_eq!(q.pending_checks()[0].id, check.id);
     Ok(())
 }
+
+#[tokio::test]
+async fn direct_storage_can_suspend_without_android_export_checks() -> Result<()> {
+    let dir = TempDir::new()?;
+    let mut q = queue(&dir, false);
+    q.enqueue(vec![file("manual.webp"), file("network.png")])?;
+    let manual = q.snapshots()[1].id;
+    q.control("pause", Some(manual)).await?;
+    q.suspend_scheduler().await?;
+    q.advance()?;
+    assert_eq!(q.snapshots()[0].state, "waiting");
+    assert!(!q.needs_poll());
+    q.resume_scheduler();
+    q.advance()?;
+    assert_eq!(q.snapshots()[0].state, "running");
+    q.suspend_scheduler().await?;
+    assert_eq!(q.snapshots()[1].state, "paused");
+    assert!(q.pending_checks().is_empty());
+    Ok(())
+}

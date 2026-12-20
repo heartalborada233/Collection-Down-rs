@@ -506,6 +506,7 @@ class AppModel extends ChangeNotifier {
   Future<void> control(String action, [String? id]) async {
     try {
       final n = await api.control(action: action, id: id);
+      if (action == 'background' || action == 'foreground') return;
       if (n == 0) {
         tell('没有可操作的任务');
         return;
@@ -518,6 +519,10 @@ class AppModel extends ChangeNotifier {
 
   Future<void> enqueue(int version, List<int> indices) async {
     try {
+      // Do not enqueue with stale limits or a previous destination.
+      final pending = _settingsWrite;
+      if (pending != null) await pending;
+      if (_closed) return;
       final count = await api.enqueueDownloads(
         version: version,
         indices: indices,
@@ -534,14 +539,37 @@ class AppModel extends ChangeNotifier {
     }
   }
 
-  Future<void> save(Preferences value, {bool announce = true}) async {
-    await api.saveSettings(settings: value);
-    if (_closed) return;
+  Future<void>? _settingsWrite;
+
+  /// Apply edits immediately. A single writer coalesces changes received
+  /// during a slow native save, even when the settings page is closed.
+  Future<void> save(Preferences value) {
+    if (value == settings) return _settingsWrite ?? Future.value();
+    final previous = settings;
     settings = value;
-    if (announce) {
-      tell('设置已保存');
-    } else {
-      notifyListeners();
+    final write = _settingsWrite ??= Future<void>.microtask(
+      () => _persistSettings(previous),
+    );
+    notifyListeners();
+    return write;
+  }
+
+  Future<void> _persistSettings(Preferences saved) async {
+    try {
+      while (settings != saved) {
+        final next = settings;
+        try {
+          await api.saveSettings(settings: next);
+          saved = next;
+        } catch (_) {
+          if (next != settings) continue;
+          settings = saved;
+          if (!_closed) notifyListeners();
+          rethrow;
+        }
+      }
+    } finally {
+      _settingsWrite = null;
     }
   }
 

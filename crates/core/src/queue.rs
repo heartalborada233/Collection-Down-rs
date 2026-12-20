@@ -349,20 +349,29 @@ impl Manager {
 
     /// System-driven stops must not resume jobs explicitly paused by the user.
     pub async fn suspend_mobile(&mut self) -> Result<()> {
-        if !self.mobile {
-            return Ok(());
+        if self.mobile {
+            self.suspend_scheduler().await?;
         }
+        Ok(())
+    }
+
+    /// Stop scheduling without changing the destination or export policy.
+    pub async fn suspend_scheduler(&mut self) -> Result<()> {
         self.enabled = false;
         for entry in &mut self.entries {
             if matches!(entry.job.phase, Phase::Running { .. }) {
-                entry.stop(false, true).await?;
+                entry.stop(false, self.mobile).await?;
                 if matches!(entry.job.phase, Phase::Paused) {
                     entry.job.phase = Phase::Waiting;
-                    entry.checked = entry.record.overwrite;
+                    entry.checked = !self.mobile || entry.record.overwrite;
                 }
             }
         }
         self.flush()
+    }
+
+    pub fn resume_scheduler(&mut self) {
+        self.enabled = true;
     }
 
     pub fn mobile_enabled(&mut self, enabled: bool) {

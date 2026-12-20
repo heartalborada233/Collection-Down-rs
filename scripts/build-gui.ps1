@@ -53,7 +53,7 @@ $originalPath = $env:PATH
 $originalToolchain = $env:RUSTUP_TOOLCHAIN
 Push-Location -LiteralPath $app
 try {
-    $env:RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-msvc"
+    if (!$originalToolchain) { $env:RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-msvc" }
     $localTools = Join-Path $root "target\tools\bin"
     if (Test-Path -LiteralPath $localTools) { $env:PATH = "$localTools;$env:PATH" }
     if (!$SkipPubGet) { Invoke-CollectionFlutter -FlutterArgs @("pub", "get", "--enforce-lockfile") }

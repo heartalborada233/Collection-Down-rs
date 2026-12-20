@@ -1,0 +1,18 @@
+name: Build windows
+on: [workflow_call, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: ./scripts/build-gui.ps1 -Platform windows -AndroidAbi both -SkipPubGet
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+

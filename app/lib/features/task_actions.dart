@@ -1,3 +1,5 @@
+import 'package:share_plus/share_plus.dart';
+
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -29,7 +31,27 @@ Future<void> openDownload(
   bool external = false,
 }) async {
   try {
-    if (folder) {
+    if (Platform.isIOS && external) {
+      final box = c.findRenderObject()! as RenderBox;
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(task.path)],
+          sharePositionOrigin: box.localToGlobal(Offset.zero) & box.size,
+        ),
+      );
+    } else if (Platform.isMacOS || Platform.isLinux) {
+      if (!folder &&
+          !external &&
+          previewTypes.contains(p.extension(task.relative).toLowerCase())) {
+        await showLocal(c, task);
+        return;
+      }
+      final result = await Process.run(Platform.isMacOS ? 'open' : 'xdg-open', [
+        if (folder && Platform.isMacOS) '-R',
+        folder && Platform.isLinux ? p.dirname(task.path) : task.path,
+      ]);
+      if (result.exitCode != 0) throw Exception(result.stderr);
+    } else if (folder) {
       await openWindowsDirectory(model, p.dirname(task.path));
     } else if (!external &&
         previewTypes.contains(p.extension(task.relative).toLowerCase())) {
@@ -46,7 +68,7 @@ Future<void> openDownload(
   }
 }
 
-/// Opens the root folder for a task group.
+/// Opens the root folder for a task group (or shares its files on iOS).
 Future<void> openGroupFolder(
   BuildContext c,
   AppModel model,
@@ -55,6 +77,25 @@ Future<void> openGroupFolder(
 ) async {
   if (doneTasks.isEmpty) return;
   try {
+    if (Platform.isIOS) {
+      final files = doneTasks
+          .where((t) => t.path.isNotEmpty)
+          .map((t) => XFile(t.path))
+          .toList();
+      if (files.isEmpty) throw Exception('未找到可分享的文件');
+      final box = c.findRenderObject()! as RenderBox;
+      await SharePlus.instance.share(
+        ShareParams(
+          files: files,
+          sharePositionOrigin: box.localToGlobal(Offset.zero) & box.size,
+        ),
+      );
+      return;
+    }
+    if (Platform.isAndroid) {
+      await openDownload(c, model, doneTasks.first, external: true);
+      return;
+    }
     final sample = doneTasks
         .where((t) => t.path.isNotEmpty)
         .map((t) => t.path)
@@ -71,7 +112,14 @@ Future<void> openGroupFolder(
       if (parent == cursor) break;
       cursor = parent;
     }
-    await openWindowsDirectory(model, dir);
+    if (Platform.isWindows) {
+      await openWindowsDirectory(model, dir);
+    } else {
+      final result = await Process.run(Platform.isMacOS ? 'open' : 'xdg-open', [
+        dir,
+      ]);
+      if (result.exitCode != 0) throw Exception(result.stderr);
+    }
   } catch (e) {
     model.tell(readable(e), failed: true);
   }

@@ -1,7 +1,14 @@
+import '../platforms/android/download_controls.dart';
+import '../platforms/apple/dialogs.dart';
+import '../platforms/controls.dart';
+import '../platforms/linux/theme.dart';
+import '../platforms/windows/controls.dart' show WindowsProgressBar;
+
+import 'package:cupertino_ui/cupertino_ui.dart' as cu;
+import 'package:macos_ui/macos_ui.dart' as mac;
 import 'package:material_ui/material_ui.dart';
 import 'package:fluent_ui/fluent_ui.dart' as f;
 
-import '../platforms/windows/controls.dart' show WindowsProgressBar;
 import '../platforms/windows/dialog.dart';
 import '../core/model.dart' show SearchHit;
 import 'thumbnail.dart';
@@ -38,6 +45,30 @@ Widget action(
         ? f.FilledButton(onPressed: onTap, child: body)
         : f.Button(onPressed: onTap, child: body);
   }
+  if (applePhone(c)) {
+    return primary
+        ? cu.CupertinoButton.filled(
+            onPressed: onTap,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            child: label,
+          )
+        : cu.CupertinoButton(
+            onPressed: onTap,
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: label,
+          );
+  }
+  if (appleDesktop(c)) {
+    return mac.PushButton(
+      controlSize: mac.ControlSize.regular,
+      secondary: !primary,
+      onPressed: onTap,
+      child: label,
+    );
+  }
+  if (breeze(c) && !primary) {
+    return OutlinedButton(onPressed: onTap, child: label);
+  }
   return primary
       ? FilledButton(onPressed: onTap, child: label)
       : TextButton(onPressed: onTap, child: label);
@@ -66,6 +97,22 @@ Widget tool(
       ),
     );
   }
+  if (appleDesktop(c)) {
+    return Tooltip(
+      message: label,
+      child: mac.MacosIconButton(icon: Icon(icon, size: 16), onPressed: tap),
+    );
+  }
+  if (applePhone(c)) {
+    return cu.CupertinoButton(
+      padding: EdgeInsets.zero,
+      onPressed: tap,
+      child: Icon(icon, size: 21, semanticLabel: label),
+    );
+  }
+  if (breeze(c)) {
+    return BreezeToolButton(icon: icon, tooltip: label, onPressed: tap);
+  }
   return IconButton(tooltip: label, onPressed: tap, icon: Icon(icon));
 }
 
@@ -73,6 +120,19 @@ Widget mark(BuildContext c, bool? value, VoidCallback? tap) {
   if (windows(c)) {
     return f.Checkbox(
       checked: value,
+      onChanged: tap == null ? null : (_) => tap(),
+    );
+  }
+  if (appleDesktop(c)) {
+    return mac.MacosCheckbox(
+      value: value,
+      onChanged: tap == null ? null : (_) => tap(),
+    );
+  }
+  if (applePhone(c)) {
+    return cu.CupertinoCheckbox(
+      tristate: true,
+      value: value,
       onChanged: tap == null ? null : (_) => tap(),
     );
   }
@@ -87,6 +147,8 @@ Widget spinner(BuildContext c, [double size = 26]) => SizedBox.square(
   dimension: size,
   child: windows(c)
       ? const f.ProgressRing(strokeWidth: 2.5)
+      : applePhone(c) || appleDesktop(c)
+      ? const cu.CupertinoActivityIndicator()
       : const CircularProgressIndicator(strokeWidth: 2.5),
 );
 
@@ -94,10 +156,13 @@ Widget meter(BuildContext c, double? fraction) {
   if (windows(c)) {
     return WindowsProgressBar(value: fraction);
   }
-  return LinearProgressIndicator(
-    value: fraction,
-    borderRadius: BorderRadius.circular(8),
-  );
+  if (applePhone(c) || appleDesktop(c)) {
+    return AppleProgressBar(value: fraction);
+  }
+  if (breeze(c)) {
+    return BreezeProgressBar(value: fraction);
+  }
+  return MaterialProgressBar(value: fraction);
 }
 
 class Notice extends StatelessWidget {
@@ -127,14 +192,37 @@ class Notice extends StatelessWidget {
         ),
       );
     }
+    if (applePhone(context) || appleDesktop(context)) {
+      return AppleNotice(
+        text,
+        error: error,
+        close: close,
+        retry: retry,
+        desktop: appleDesktop(context),
+      );
+    }
+    if (breeze(context)) {
+      return BreezeInlineMessage(
+        text,
+        error: error,
+        close: close,
+        retry: retry,
+      );
+    }
     return Container(
-      padding: const EdgeInsets.only(left: 14, right: 4, top: 4, bottom: 4),
+      padding: const EdgeInsets.only(left: 14, right: 6, top: 6, bottom: 6),
       decoration: BoxDecoration(
         color: error ? s.errorContainer : s.secondaryContainer,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
         children: [
+          Icon(
+            error ? Icons.error_outline : Icons.check_circle_outline,
+            size: 18,
+            color: error ? s.onErrorContainer : s.onSecondaryContainer,
+          ),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(
               text,
@@ -167,6 +255,15 @@ class EmptyView extends StatelessWidget {
   final Widget? control;
   @override
   Widget build(BuildContext context) {
+    if (applePhone(context) || appleDesktop(context)) {
+      return AppleEmptyView(
+        icon: icon,
+        title: title,
+        caption: caption,
+        control: control,
+        desktop: appleDesktop(context),
+      );
+    }
     final s = palette(context);
     return Center(
       child: SingleChildScrollView(
@@ -174,14 +271,21 @@ class EmptyView extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              padding: const EdgeInsets.all(19),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: s.primary.withValues(alpha: .09),
+            if (adaptive(context))
+              Icon(
+                icon,
+                size: applePhone(context) ? 52 : 40,
+                color: s.onSurfaceVariant,
+              )
+            else
+              Container(
+                padding: const EdgeInsets.all(19),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: s.primary.withValues(alpha: .09),
+                ),
+                child: Icon(icon, color: s.primary, size: 32),
               ),
-              child: Icon(icon, color: s.primary, size: 32),
-            ),
             const SizedBox(height: 18),
             Text(
               title,
@@ -326,6 +430,25 @@ Future<bool> ask(
           ),
         ) ??
         false;
+  }
+  if (applePhone(c) || appleDesktop(c)) {
+    return showAppleConfirmDialog(
+      c,
+      title: title,
+      message: explanation,
+      confirm: confirm,
+      destructive: true,
+    );
+  }
+  if (breeze(c)) {
+    return showBreezeConfirmDialog(
+      c,
+      title: title,
+      explanation: explanation,
+      confirm: confirm,
+      cancel: '返回',
+      destructive: true,
+    );
   }
   return await showDialog<bool>(
         context: c,

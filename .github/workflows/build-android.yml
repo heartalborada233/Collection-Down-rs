@@ -1,0 +1,28 @@
+name: Build android
+on: [workflow_call, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+      - run: |
+          sdkmanager "ndk;27.3.13750724" "cmake;3.22.1"
+          rustup target add aarch64-linux-android x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - run: ./scripts/build-gui.ps1 -Platform android -AndroidAbi both -SkipPubGet
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
+

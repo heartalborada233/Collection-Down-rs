@@ -1,0 +1,31 @@
+name: Tests
+on: [workflow_call, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: cargo test --locked --workspace
+      - if: runner.os == 'Linux'
+        working-directory: app
+        run: flutter analyze
+      - if: runner.os == 'Windows'
+        run: |
+          cargo build -p collection_bridge --locked
+          Set-Location app
+          flutter test --dart-define=BRIDGE_DLL="$PWD/../target/debug/collection_bridge.dll"
+      - if: runner.os != 'Windows'
+        working-directory: app
+        run: |
+          cargo build -p collection_bridge --locked
+          lib=so
+          if [[ "$RUNNER_OS" == macOS ]]; then lib=dylib; fi
+          flutter test --dart-define=BRIDGE_DLL="$PWD/../target/debug/libcollection_bridge.$lib"
+

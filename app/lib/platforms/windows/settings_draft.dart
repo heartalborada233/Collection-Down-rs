@@ -131,7 +131,7 @@ class SettingsDraft extends ChangeNotifier {
         return;
       }
       try {
-        await model.save(value, announce: false);
+        await model.save(value);
         saved = value;
       } catch (e) {
         failure = readable(e);

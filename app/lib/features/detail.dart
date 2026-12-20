@@ -8,6 +8,10 @@ import 'package:flutter/services.dart';
 
 import '../core/model.dart';
 import '../core/bridge/api.dart' as api;
+import '../platforms/controls.dart';
+import '../platforms/ios/views.dart' show IosDetailView, confirmIosDownload;
+import '../platforms/linux/theme.dart';
+import '../platforms/macos/views.dart' show MacDetailView, confirmMacDownload;
 import '../shared/components.dart';
 import '../platforms/windows/detail.dart';
 import 'preview.dart';
@@ -18,6 +22,8 @@ class DetailPage extends StatelessWidget {
   @override
   Widget build(BuildContext c) {
     if (windows(c)) return WindowsDetail(m, confirm: () => confirm(c));
+    if (appleDesktop(c)) return MacDetailView(m);
+    if (applePhone(c)) return IosDetailView(m);
     if (m.catalog == null) {
       if (m.busy) {
         return EmptyView(
@@ -74,11 +80,24 @@ class DetailPage extends StatelessWidget {
         if (warnings.isNotEmpty)
           Notice(warnings.join(' · '), error: true, retry: m.reload),
         Expanded(
-          child: RefreshIndicator(onRefresh: m.reload, child: list),
+          child: breeze(c)
+              ? list
+              : RefreshIndicator(onRefresh: m.reload, child: list),
         ),
-        const Divider(height: 1),
-        Padding(
-          padding: const EdgeInsets.only(top: 12, bottom: 5),
+        if (breeze(c))
+          const Divider(height: 1)
+        else
+          const SizedBox(height: 6),
+        Container(
+          padding: breeze(c)
+              ? const EdgeInsets.only(top: 12, bottom: 5)
+              : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: breeze(c)
+              ? null
+              : BoxDecoration(
+                  color: s.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(16),
+                ),
           child: Row(
             children: [
               Expanded(
@@ -126,19 +145,39 @@ class DetailPage extends StatelessWidget {
   Widget _commands(BuildContext c) {
     final all = m.selected.length == m.selectable;
     final fold = m.folded.isEmpty;
+    if (breeze(c)) {
+      return Row(
+        children: [
+          OutlinedButton(
+            onPressed: () => m.selectAll(!all),
+            child: Text(all ? '清空' : '全选'),
+          ),
+          const Spacer(),
+          OutlinedButton(
+            onPressed: m.foldAll,
+            child: Text(fold ? '全部折叠' : '全部展开'),
+          ),
+        ],
+      );
+    }
     return Row(
       children: [
-        TextButton(
+        FilledButton.tonal(
           onPressed: () => m.selectAll(!all),
           child: Text(all ? '清空' : '全选'),
         ),
         const Spacer(),
-        TextButton(onPressed: m.foldAll, child: Text(fold ? '全部折叠' : '全部展开')),
+        OutlinedButton(
+          onPressed: m.foldAll,
+          child: Text(fold ? '全部折叠' : '全部展开'),
+        ),
       ],
     );
   }
 
   Future<void> confirm(BuildContext c) async {
+    if (appleDesktop(c)) return confirmMacDownload(c, m);
+    if (applePhone(c)) return confirmIosDownload(c, m);
     final files = m.chosen;
     final version = m.catalog!.version;
     try {
@@ -213,6 +252,36 @@ class DetailPage extends StatelessWidget {
               ),
             ],
           );
+          if (breeze(c)) {
+            return SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('确认下载', style: Theme.of(d).textTheme.titleLarge),
+                  const SizedBox(height: 14),
+                  content,
+                  const SizedBox(height: 18),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      OutlinedButton(
+                        onPressed: () => Navigator.pop(d),
+                        child: const Text('取消'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed: submit,
+                        icon: const Icon(Icons.download),
+                        label: Text('下载 ${chosen.length} 个文件'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          }
           return SafeArea(
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
@@ -236,6 +305,12 @@ class DetailPage extends StatelessWidget {
       );
       final result = win
           ? await showWindowsDialog<List<int>>(context: c, builder: dialog)
+          : breeze(c)
+          ? await showBreezeDialog<List<int>>(
+              context: c,
+              maxWidth: 460,
+              builder: dialog,
+            )
           : await showModalBottomSheet<List<int>>(
               context: c,
               showDragHandle: true,
@@ -262,6 +337,50 @@ class _ResourceRow extends StatelessWidget {
     void inspect() {
       m.selectRow(i);
       if (!split) {
+        if (breeze(c)) {
+          showBreezeDialog<void>(
+            context: c,
+            maxWidth: 460,
+            maxHeight: 560,
+            builder: (d) => Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          row.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      BreezeToolButton(
+                        icon: Icons.close,
+                        tooltip: '关闭',
+                        size: 28,
+                        iconSize: 16,
+                        onPressed: () => Navigator.pop(d),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: _Inspector(m, i),
+                  ),
+                ),
+              ],
+            ),
+          );
+          return;
+        }
         showModalBottomSheet<void>(
           context: c,
           isScrollControlled: true,
@@ -286,13 +405,24 @@ class _ResourceRow extends StatelessWidget {
       }
     }
 
+    final isBreeze = breeze(c);
+    final selected = split && m.current == i;
+    final radius = BorderRadius.circular(
+      isBreeze ? BreezePalette.controlRadius : 12,
+    );
+    final pal = isBreeze ? BreezePalette.of(c) : null;
     final body = Material(
-      color: split && m.current == i
-          ? s.primary.withValues(alpha: .10)
+      color: selected
+          ? (isBreeze ? pal!.selectionFill : s.secondaryContainer)
           : Colors.transparent,
-      borderRadius: BorderRadius.circular(14),
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: selected && isBreeze
+            ? BorderSide(color: pal!.focusBorder, width: 1)
+            : BorderSide.none,
+      ),
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: radius,
         onLongPress: () => m.check(i),
         onTap: open,
         child: Padding(
@@ -315,7 +445,9 @@ class _ResourceRow extends StatelessWidget {
 
               if (!group) ...[
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(
+                    isBreeze ? BreezePalette.controlRadius : 8,
+                  ),
                   child: SizedBox.square(
                     dimension: 48,
                     child: Cover(
@@ -425,9 +557,23 @@ class _Inspector extends StatelessWidget {
         const SizedBox(height: 16),
         for (final a in row.assets) ...[
           Material(
-            color: Colors.transparent,
+            color: breeze(c)
+                ? BreezePalette.of(c).view
+                : s.surfaceContainerLow,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(
+                breeze(c) ? BreezePalette.controlRadius : 12,
+              ),
+              side: breeze(c)
+                  ? BorderSide(color: BreezePalette.of(c).border, width: 1)
+                  : BorderSide.none,
+            ),
+            clipBehavior: Clip.antiAlias,
             child: ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 4,
+              ),
               onTap: () => showPreview(c, version, a),
               leading: Icon(
                 a.kind == 1 || a.kind == 4
@@ -438,18 +584,17 @@ class _Inspector extends StatelessWidget {
                 color: s.primary,
               ),
               title: Text(a.label),
-              subtitle: Text(a.format),
+              subtitle: Text(
+                '${a.format}\n${a.relative}',
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12, color: s.onSurfaceVariant),
+              ),
+              isThreeLine: true,
               trailing: const Icon(Icons.open_in_full, size: 17),
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              a.relative,
-              style: TextStyle(fontSize: 12, color: s.onSurfaceVariant),
-            ),
-          ),
-          const Divider(height: 1),
+          const SizedBox(height: 8),
         ],
       ],
     );

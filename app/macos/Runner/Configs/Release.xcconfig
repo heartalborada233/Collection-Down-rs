@@ -1,0 +1,6 @@
+#include "../../Flutter/Flutter-Release.xcconfig"
+#include "Warnings.xcconfig"
+
+OTHER_LDFLAGS = $(inherited) -force_load "$(PROJECT_DIR)/libcollection_bridge.a" -framework Security -framework SystemConfiguration -framework CoreFoundation -lc++ -lz
+DEAD_CODE_STRIPPING = NO
+STRIP_INSTALLED_PRODUCT = NO

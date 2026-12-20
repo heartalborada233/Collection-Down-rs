@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show max;
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
@@ -11,10 +12,13 @@ import 'package:lottie/lottie.dart';
 
 import '../core/bridge/api.dart' as api;
 import '../core/model.dart';
+import '../platforms/controls.dart';
+import '../platforms/ios/views.dart' show IosPreviewWindow;
+import '../platforms/macos/views.dart' show MacPreviewWindow;
 import '../platforms/windows/preview.dart' as desktop;
-import '../platforms/windows/controls.dart' show Waiting;
 import '../platforms/windows/dialog.dart';
 import '../platforms/windows/motion.dart';
+import '../platforms/windows/controls.dart' show Waiting;
 import '../shared/components.dart' show windows, Notice;
 
 const previewTypes = {
@@ -31,6 +35,52 @@ const previewTypes = {
   '.m4v',
   '.json',
 };
+
+/// media_kit creates a new Video on its fullscreen route. Apply the insets
+/// inside the controls builder so both routes track rotation and system UI.
+class MobileVideoControls extends StatelessWidget {
+  const MobileVideoControls({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final view = MediaQuery.viewPaddingOf(context);
+    final gestures = MediaQuery.systemGestureInsetsOf(context);
+    // Apply insets to the bars only. The dimming layer and video stay edge-to-edge.
+    final left = max(view.left + 16, gestures.left + 8);
+    final right = max(view.right + 16, gestures.right + 8);
+    final bottom = max(view.bottom, gestures.bottom);
+    final seek = EdgeInsets.fromLTRB(left, 0, right, bottom);
+    MaterialVideoControlsThemeData theme(MaterialVideoControlsThemeData base) =>
+        base.copyWith(
+          seekBarMargin: seek,
+          seekBarAlignment: Alignment.center,
+          seekBarContainerHeight: 40,
+          bottomButtonBarMargin: EdgeInsets.fromLTRB(
+            left,
+            0,
+            right - 8,
+            bottom + 32,
+          ),
+        );
+    return MediaQuery.removePadding(
+      context: context,
+      removeLeft: true,
+      removeRight: true,
+      removeBottom: true,
+      child: MaterialVideoControlsTheme(
+        key: ValueKey(seek),
+        normal: theme(kDefaultMaterialVideoControlsThemeData),
+        fullscreen: theme(kDefaultMaterialVideoControlsThemeDataFullscreen),
+        child: child,
+      ),
+    );
+  }
+}
+
+Widget _mobileControls(VideoState state) =>
+    MobileVideoControls(child: MaterialVideoControls(state));
+
 const videoTypes = {'.mp4', '.mov', '.webm', '.m4v'};
 
 Future<void> showPreview(
@@ -77,13 +127,49 @@ Future<void> _present(BuildContext c, Widget view, {double? aspectRatio}) {
           desktop.PreviewSurface(aspectRatio: aspectRatio, child: view),
     );
   }
+  final isApple = appleDesktop(c) || applePhone(c);
+  final isBreeze = breeze(c);
+  final reduced = MediaQuery.disableAnimationsOf(c);
   return Navigator.of(c, rootNavigator: true).push<void>(
     PageRouteBuilder(
       pageBuilder: (_, _, _) => view,
-      transitionDuration: const Duration(milliseconds: 165),
-      reverseTransitionDuration: const Duration(milliseconds: 300),
-      transitionsBuilder: (_, a, _, child) =>
-          FadeTransition(opacity: a, child: child),
+      transitionDuration: reduced
+          ? Duration.zero
+          : isApple
+          ? const Duration(milliseconds: 240)
+          : isBreeze
+          ? const Duration(milliseconds: 160)
+          : const Duration(milliseconds: 250),
+      reverseTransitionDuration: reduced
+          ? Duration.zero
+          : isApple
+          ? const Duration(milliseconds: 200)
+          : isBreeze
+          ? const Duration(milliseconds: 130)
+          : const Duration(milliseconds: 180),
+      transitionsBuilder: (_, a, _, child) {
+        final curve = CurvedAnimation(
+          parent: a,
+          curve: isApple || isBreeze
+              ? Curves.easeOutCubic
+              : const Cubic(0.05, 0.7, 0.1, 1.0),
+          reverseCurve: isApple || isBreeze
+              ? Curves.easeInCubic
+              : const Cubic(0.3, 0.0, 0.8, 0.15),
+        );
+        final beginScale = isApple
+            ? 0.94
+            : isBreeze
+            ? 0.97
+            : 0.95;
+        return FadeTransition(
+          opacity: curve,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: beginScale, end: 1.0).animate(curve),
+            child: child,
+          ),
+        );
+      },
     ),
   );
 }
@@ -323,7 +409,14 @@ class _ViewerState extends State<_Viewer> {
               controller: controller!,
               controls: (_) => desktop.VideoControls(player!),
             )
-          : Video(controller: controller!);
+          : Video(
+              controller: controller!,
+              controls:
+                  applePhone(context) ||
+                      Theme.of(context).platform == TargetPlatform.android
+                  ? _mobileControls
+                  : AdaptiveVideoControls,
+            );
     }
     if (path == null) {
       if (win) return const Center(child: Waiting('正在加载预览…'));
@@ -404,10 +497,52 @@ class _ViewerState extends State<_Viewer> {
         child: content(),
       );
     }
+    if (appleDesktop(c)) {
+      final image = controller == null && error == null && path != null;
+      return MacPreviewWindow(
+        name: p.basename(widget.name),
+        transform: transform,
+        playing: playing,
+        zoomable: image,
+        toggle: image && (animated || multiFrame || ext == '.json')
+            ? () => setState(() => playing = !playing)
+            : null,
+        child: content(),
+      );
+    }
+    if (applePhone(c)) {
+      final image = controller == null && error == null && path != null;
+      return IosPreviewWindow(
+        name: p.basename(widget.name),
+        playing: playing,
+        toggle: image && (animated || multiFrame || ext == '.json')
+            ? () => setState(() => playing = !playing)
+            : null,
+        child: content(),
+      );
+    }
+    final isBreeze = breeze(c);
+    final zoomable = controller == null && error == null && path != null;
+    void zoom(double factor) {
+      final current = transform.value.entry(0, 0).abs();
+      final target = (current * factor).clamp(0.5, 10.0) / current;
+      transform.value = transform.value.clone()
+        ..scaleByDouble(target, target, 1, 1);
+    }
+
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): () =>
             Navigator.maybePop(c),
+        if (isBreeze && zoomable)
+          const SingleActivator(LogicalKeyboardKey.equal, control: true): () =>
+              zoom(1.25),
+        if (isBreeze && zoomable)
+          const SingleActivator(LogicalKeyboardKey.minus, control: true): () =>
+              zoom(0.8),
+        if (isBreeze && zoomable)
+          const SingleActivator(LogicalKeyboardKey.digit0, control: true): () =>
+              transform.value = Matrix4.identity(),
       },
       child: Focus(
         autofocus: true,
@@ -430,9 +565,28 @@ class _ViewerState extends State<_Viewer> {
                   tooltip: playing ? '暂停' : '播放',
                   icon: Icon(playing ? Icons.pause : Icons.play_arrow),
                 ),
+              if (isBreeze && zoomable) ...[
+                IconButton(
+                  onPressed: () => zoom(0.8),
+                  tooltip: '缩小',
+                  icon: const Icon(Icons.zoom_out),
+                ),
+                TextButton(
+                  onPressed: () => transform.value = Matrix4.identity(),
+                  style: TextButton.styleFrom(foregroundColor: Colors.white),
+                  child: const Text('100%'),
+                ),
+                IconButton(
+                  onPressed: () => zoom(1.25),
+                  tooltip: '放大',
+                  icon: const Icon(Icons.zoom_in),
+                ),
+              ],
             ],
           ),
-          body: SafeArea(child: content()),
+          body: !isBreeze && controller != null && error == null
+              ? content()
+              : SafeArea(child: content()),
         ),
       ),
     );

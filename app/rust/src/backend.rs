@@ -66,7 +66,7 @@ pub(crate) fn bootstrap(
         return Ok(e);
     }
     fs::create_dir_all(&data)?;
-    let config = if mobile {
+    let config = if mobile || cfg!(target_os = "ios") {
         data.join("config.toml")
     } else {
         Settings::path()?
@@ -80,6 +80,8 @@ pub(crate) fn bootstrap(
     };
     if mobile {
         settings.directory = data.join("staging");
+    } else if cfg!(target_os = "ios") {
+        settings.directory = downloads;
     } else if !settings.directory.is_absolute() {
         settings.directory = if config.is_file() {
             std::env::current_dir()?.join(settings.directory)
@@ -215,7 +217,17 @@ impl Backend {
     }
     pub async fn control(&self, action: &str, id: Option<i64>) -> Result<u32> {
         let mut q = self.downloads.lock().await;
-        let count = q.control(action, id).await?;
+        let count = match action {
+            "background" if cfg!(target_os = "ios") => {
+                q.suspend_scheduler().await?;
+                0
+            }
+            "foreground" if cfg!(target_os = "ios") => {
+                q.resume_scheduler();
+                0
+            }
+            _ => q.control(action, id).await?,
+        };
         self.publish(&q);
         self.wake.notify_one();
         Ok(count as u32)

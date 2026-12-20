@@ -71,7 +71,7 @@ endif()
 get_filename_component(COLLECTION_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 set(RUST_MODE "$<IF:$<CONFIG:Debug>,debug,release>")
 add_custom_target(collection_bridge ALL
-  COMMAND cargo +stable-msvc build --locked -p collection_bridge
+  COMMAND cargo build --locked -p collection_bridge
           --target x86_64-pc-windows-msvc --target-dir "${COLLECTION_ROOT}/target"
           "$<$<NOT:$<CONFIG:Debug>>:--release>"
   WORKING_DIRECTORY "${COLLECTION_ROOT}"

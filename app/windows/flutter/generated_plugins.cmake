@@ -8,6 +8,8 @@ list(APPEND FLUTTER_PLUGIN_LIST
   flutter_acrylic
   media_kit_libs_windows_video
   system_theme
+  url_launcher_windows
+  share_plus
   media_kit_video
 )
 

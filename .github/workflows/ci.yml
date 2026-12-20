@@ -1,0 +1,106 @@
+name: CI
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      platform:
+        type: choice
+        default: all
+        options: [all, windows, android, macos, ios, linux]
+permissions:
+  contents: read
+  pull-requests: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      windows: ${{ steps.filter.outputs.windows }}
+      android: ${{ steps.filter.outputs.android }}
+      macos: ${{ steps.filter.outputs.macos }}
+      ios: ${{ steps.filter.outputs.ios }}
+      linux: ${{ steps.filter.outputs.linux }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          predicate-quantifier: every
+          filters: |
+            windows:
+              - '**'
+              - '!app/android/**'
+              - '!app/lib/platforms/android/**'
+              - '!app/macos/**'
+              - '!app/lib/platforms/macos/**'
+              - '!app/ios/**'
+              - '!app/lib/platforms/ios/**'
+              - '!app/linux/**'
+              - '!app/lib/platforms/linux/**'
+            android:
+              - '**'
+              - '!app/windows/**'
+              - '!app/lib/platforms/windows/**'
+              - '!app/macos/**'
+              - '!app/lib/platforms/macos/**'
+              - '!app/ios/**'
+              - '!app/lib/platforms/ios/**'
+              - '!app/linux/**'
+              - '!app/lib/platforms/linux/**'
+            macos:
+              - '**'
+              - '!app/windows/**'
+              - '!app/lib/platforms/windows/**'
+              - '!app/android/**'
+              - '!app/lib/platforms/android/**'
+              - '!app/ios/**'
+              - '!app/lib/platforms/ios/**'
+              - '!app/linux/**'
+              - '!app/lib/platforms/linux/**'
+            ios:
+              - '**'
+              - '!app/windows/**'
+              - '!app/lib/platforms/windows/**'
+              - '!app/android/**'
+              - '!app/lib/platforms/android/**'
+              - '!app/macos/**'
+              - '!app/lib/platforms/macos/**'
+              - '!app/linux/**'
+              - '!app/lib/platforms/linux/**'
+            linux:
+              - '**'
+              - '!app/windows/**'
+              - '!app/lib/platforms/windows/**'
+              - '!app/android/**'
+              - '!app/lib/platforms/android/**'
+              - '!app/macos/**'
+              - '!app/lib/platforms/macos/**'
+              - '!app/ios/**'
+              - '!app/lib/platforms/ios/**'
+  test:
+    uses: ./.github/workflows/tests.yml
+  windows:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'windows') || github.event_name != 'workflow_dispatch' && needs.changes.outputs.windows == 'true'
+    uses: ./.github/workflows/build-windows.yml
+  android:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'android') || github.event_name != 'workflow_dispatch' && needs.changes.outputs.android == 'true'
+    uses: ./.github/workflows/build-android.yml
+  macos:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'macos') || github.event_name != 'workflow_dispatch' && needs.changes.outputs.macos == 'true'
+    uses: ./.github/workflows/build-macos.yml
+  ios:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'ios') || github.event_name != 'workflow_dispatch' && needs.changes.outputs.ios == 'true'
+    uses: ./.github/workflows/build-ios.yml
+  linux:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'linux') || github.event_name != 'workflow_dispatch' && needs.changes.outputs.linux == 'true'
+    uses: ./.github/workflows/build-linux.yml
+

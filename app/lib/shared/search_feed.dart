@@ -1,10 +1,15 @@
 import 'dart:math' as math;
 
+import 'package:cupertino_ui/cupertino_ui.dart' as cu;
 import 'package:fluent_ui/fluent_ui.dart' as f;
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/model.dart';
+import '../platforms/apple/glass.dart';
+import '../platforms/apple/icons.dart';
+import '../platforms/controls.dart';
+import '../platforms/linux/theme.dart';
 
 import '../platforms/windows/scrolling.dart';
 import 'components.dart';
@@ -17,10 +22,12 @@ class SearchFeed extends StatefulWidget {
     super.key,
     required this.slivers,
     this.withQuery = false,
+    this.bottomPadding = 0,
   });
   final AppModel model;
   final List<Widget> slivers;
   final bool withQuery;
+  final double bottomPadding;
 
   @override
   State<SearchFeed> createState() => _SearchFeedState();
@@ -126,6 +133,10 @@ class _SearchFeedState extends State<SearchFeed> {
 
   @override
   Widget build(BuildContext c) {
+    final isMac = appleDesktop(c);
+    final isIos = applePhone(c);
+    final isBreeze = breeze(c);
+    final isApple = isMac || isIos;
     final view = NotificationListener<ScrollMetricsNotification>(
       onNotification: (event) {
         if (event.depth == 0) {
@@ -146,23 +157,27 @@ class _SearchFeedState extends State<SearchFeed> {
             ? ScrollViewKeyboardDismissBehavior.manual
             : ScrollViewKeyboardDismissBehavior.onDrag,
         slivers: [
+          if (isIos && !widget.withQuery)
+            cu.CupertinoSliverRefreshControl(onRefresh: m.reload),
           ...widget.slivers,
           if (m.searched && m.hits.isNotEmpty && !m.byId && m.error.isEmpty)
             SliverToBoxAdapter(child: _Continuation(m)),
+          if (widget.bottomPadding > 0)
+            SliverToBoxAdapter(child: SizedBox(height: widget.bottomPadding)),
         ],
       ),
     );
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (widget.withQuery)
+        if (widget.withQuery || isApple || isBreeze)
           view
         else
           RefreshIndicator(onRefresh: m.reload, child: view),
         if (showTop)
           Positioned(
             right: widget.withQuery ? 20 : 8,
-            bottom: 8,
+            bottom: widget.bottomPadding > 0 ? widget.bottomPadding + 8 : 8,
             child: widget.withQuery
                 ? f.Tooltip(
                     message: '回到顶部',
@@ -183,6 +198,26 @@ class _SearchFeedState extends State<SearchFeed> {
                         ),
                       ),
                     ),
+                  )
+                : isApple
+                ? LiquidGlassIconButton(
+                    icon: AppleIcons.chevronUp,
+                    tooltip: '回到顶部',
+                    size: isMac ? 34 : 40,
+                    iconSize: isMac ? 16 : 19,
+                    standalone: true,
+                    desktop: isMac,
+                    onPressed: _toTop,
+                  )
+                : isBreeze
+                ? BreezeToolButton(
+                    icon: Icons.keyboard_arrow_up,
+                    tooltip: '回到顶部',
+                    size: 32,
+                    iconSize: 20,
+                    bordered: true,
+                    backgroundColor: BreezePalette.of(c).window,
+                    onPressed: _toTop,
                   )
                 : FloatingActionButton.small(
                     tooltip: '回到顶部',

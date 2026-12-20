@@ -12,3 +12,5 @@ app/.gradle/
 .claude/
 docs/
 skills-lock.json
+app/ios/*.a
+app/macos/*.a

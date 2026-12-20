@@ -1,6 +1,22 @@
 # Collection Down 图形界面
 
-Flutter 负责视图和交互，Rust 负责收藏集与装扮查询、下载、持久化和媒体处理。Windows 和 Android 使用独立的导航、控件和系统集成。其余平台留待后续适配。
+Flutter 负责视图和交互，Rust 负责收藏集与装扮查询、下载、持久化和媒体处理。Windows 和 Android 使用独立的导航、控件和系统集成。macOS、iOS/iPadOS 和 Linux 已加入独立导航入口，目前复用部分 Material 功能页面。
+
+## Windows 启动其他平台界面
+
+退出已运行的实例，在新版 Windows 程序目录执行 `.\collection_down.exe --ui=macos`。支持 windows、macos、ios、ipados、linux、android。开发时在 app 目录运行 `flutter run -d windows --dart-define=UI_PLATFORM=macos`。命令行参数优先，默认构建不传参数使用 Fluent 界面。
+
+界面直接使用当前窗口。ios 和 ipados 共用自适应布局，宽度不足 700 时单栏，达到 700 时显示侧栏，达到 1100 时详情可显示三栏。系统窗口、目录选择和下载引擎使用 Windows 本机环境，任务和设置真实生效。
+
+## GitHub Actions
+
+在 Actions 中选择 CI → Run workflow，指定 all 或单个平台。也可以单独启动 Build 工作流。master 推送及拉取请求会执行测试和受影响平台的打包。构建产物在各次运行的 Artifacts 中保留 14 天。推送 v 开头的标签会在测试与全部构建成功后创建 Release 草稿和 SHA256SUMS。
+
+- macOS 使用 scripts/build-macos.sh 合并两种架构的 Rust 静态库，输出未公证的应用 ZIP。关闭窗口后从 Dock 重开，退出应用结束进程。
+- iOS 使用 scripts/build-ios.sh 构建模拟器应用与未签名真机应用。真机安装需在 Xcode 配置签名。下载存入应用文稿目录，后台挂起，前台恢复。下载页可分享或导出已完成文件。
+- Linux 使用 scripts/build-linux.sh 构建 x86_64 AppImage 和 tar.gz，桌面统一使用 Breeze 风格。运行环境需安装 GTK 3、libmpv 和 xdg-utils。
+- Apple 和 Linux 脚本从仓库根目录运行，先在 app 目录执行 flutter pub get --enforce-lockfile。Apple 构建需要 macOS、Xcode 和 CocoaPods。Linux 脚本面向 Ubuntu CI，会通过 sudo 安装构建依赖。
+- 发布前手工检查 Apple 真机前后台恢复与文件导出、macOS 双架构启动、Linux Wayland 和 X11 下的播放及目录选择。
 
 ## 从源码构建
 
@@ -22,7 +38,7 @@ Windows ZIP 未做代码签名。Android 默认使用本机的调试密钥，适
 ## 使用与交互
 
 - Windows 使用 Flutter 和 Fluent UI。标题栏中的菜单按钮或 `Alt+M` 可以收放导航栏。最小化保留任务栏按钮和正在运行的任务。关闭时如有活动下载或无法保存的设置，选择“返回”可继续使用，选择“退出”才会关闭进程。
-- 设置页的主题、目录与开关在修改后写入配置，数字在停输 400 毫秒、失去焦点或按 `Ctrl+S` 后尝试保存。校验失败会保留输入并显示范围，写入失败可重试。
+- 设置自动保存，主题随选择立即切换。Android、iOS、macOS 和 Linux 的开关、目录选择和数字步进器在修改时写入配置。Windows 的数字输入在停输 400 毫秒、失去焦点或按 `Ctrl+S` 后尝试保存。校验失败会保留输入并显示范围，写入失败可重试。
 - `Ctrl+L`、`Ctrl+J`、`Ctrl+,` 分别打开搜索、下载和设置，`F5` 刷新搜索或详情。详情页按 `Shift+F10` 打开资源菜单，`Ctrl+A` 全选，`Ctrl+D` 核对下载。视频预览支持空格暂停或播放、左右方向键跳转、`M` 静音。
 - 搜索页可选择或拖入分享二维码图片，也可用 `Ctrl+V` 粘贴截图。只解析哔哩哔哩收藏集的 `digital-card/home?act_id=…` 和装扮的 `suit/detail?id=…` 链接，`b23.tv` 短链接只解析一次跳转。图片在本机识别，普通文本粘贴仍由输入框处理。
 - Windows 和 Android 的关键词搜索共用瀑布流。页面接近末尾时追加下一批，按资源类型和 ID 去重，空批次或整批重复时停止。CSV 按列表追加，达到本地索引总数时停止。续载失败后已加载内容仍可用，用户可点击“重试”。

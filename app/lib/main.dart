@@ -1,8 +1,15 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show ExternalLibrary;
+
+import 'package:cupertino_ui/cupertino_ui.dart' as cu;
 import 'package:material_ui/material_ui.dart';
 import 'package:fluent_ui/fluent_ui.dart' as f;
+import 'package:macos_ui/macos_ui.dart' as mac;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_acrylic/flutter_acrylic.dart' as acrylic;
 import 'package:path_provider/path_provider.dart';
@@ -19,17 +26,52 @@ import 'platforms/windows/scrolling.dart';
 import 'platforms/windows/appearance.dart';
 import 'platforms/windows/window_frame.dart';
 import 'platforms/android/shell.dart';
+import 'platforms/ios/shell.dart';
+import 'platforms/macos/shell.dart';
+import 'platforms/linux/shell.dart';
+import 'shared/share.dart';
 
 const brand = Color(0xff1867c5);
-Future<void> main() async {
+TargetPlatform windowsUiTarget(List<String> arguments) {
+  var name = const String.fromEnvironment(
+    'UI_PLATFORM',
+    defaultValue: 'windows',
+  );
+  for (final arg in arguments) {
+    if (arg.startsWith('--ui=')) name = arg.substring(5);
+  }
+  return switch (name.toLowerCase()) {
+    'windows' => TargetPlatform.windows,
+    'macos' => TargetPlatform.macOS,
+    'ios' || 'ipados' => TargetPlatform.iOS,
+    'linux' => TargetPlatform.linux,
+    'android' => TargetPlatform.android,
+    _ => throw ArgumentError(
+      '未知界面 $name，请使用 windows、macos、ios、ipados、linux 或 android',
+    ),
+  };
+}
+
+Future<void> main(List<String> arguments) async {
   WidgetsFlutterBinding.ensureInitialized();
   try {
-    await RustLib.init();
+    final uiTarget = Platform.isWindows
+        ? windowsUiTarget(arguments)
+        : defaultTargetPlatform;
+    await RustLib.init(
+      externalLibrary: Platform.isIOS || Platform.isMacOS
+          ? ExternalLibrary.process(iKnowHowToUseIt: true)
+          : Platform.isLinux
+          ? ExternalLibrary.open('libcollection_bridge.so')
+          : null,
+    );
     MediaKit.ensureInitialized();
     final data = Platform.isAndroid
         ? (await platform.invokeMethod<String>('data'))!
         : (await getApplicationSupportDirectory()).path;
-    final downloads = Platform.isWindows
+    final downloads = Platform.isIOS
+        ? (await getApplicationDocumentsDirectory()).path
+        : Platform.isWindows || Platform.isLinux || Platform.isMacOS
         ? (await getDownloadsDirectory())?.path
         : null;
     final settings = await api.initialize(
@@ -38,7 +80,7 @@ Future<void> main() async {
     );
     var appearance = const WindowsAppearance();
     var customFrame = false;
-    if (Platform.isWindows) {
+    if (uiTarget == TargetPlatform.windows) {
       try {
         appearance = await WindowsAppearance.read();
         SystemTheme.fallbackColor = brand;
@@ -60,7 +102,8 @@ Future<void> main() async {
       ProviderScope(
         overrides: [initialProvider.overrideWithValue(settings)],
         child: CollectionApp(
-          desktop: Platform.isWindows,
+          desktop: uiTarget == TargetPlatform.windows,
+          uiTarget: uiTarget,
           appearance: appearance,
           framed: customFrame,
           queue: queue,
@@ -89,11 +132,13 @@ class CollectionApp extends ConsumerStatefulWidget {
   const CollectionApp({
     super.key,
     required this.desktop,
+    this.uiTarget,
     this.appearance = const WindowsAppearance(),
     this.framed = true,
     this.queue = false,
     this.system = false,
   });
+  final TargetPlatform? uiTarget;
   final bool desktop, queue, system, framed;
   final WindowsAppearance appearance;
   @override
@@ -125,7 +170,11 @@ class _CollectionAppState extends ConsumerState<CollectionApp> {
       if (call.method == 'frameState') flags.value = call.arguments as int;
       if (call.method == 'queue') ref.read(appProvider).navigate(1);
       if (call.method == 'dropImage') {
-        shell.currentState?.dropImage(call.arguments as String);
+        if (Platform.isMacOS) {
+          await ref.read(shareProvider).drop(call.arguments as String);
+        } else {
+          shell.currentState?.dropImage(call.arguments as String);
+        }
       }
       if (call.method == 'requestExit') await shell.currentState?.requestExit();
       if (call.method == 'appearanceChanged') {
@@ -269,13 +318,91 @@ class _CollectionAppState extends ConsumerState<CollectionApp> {
         ),
       );
     }
+    final target =
+        widget.uiTarget ??
+        (widget.system ? defaultTargetPlatform : TargetPlatform.android);
     Widget mobile(ColorScheme? light, ColorScheme? dark) {
-      ThemeData theme(Brightness b, ColorScheme? system) => ThemeData(
-        platform: TargetPlatform.android,
-        brightness: b,
-        colorScheme:
-            system ?? ColorScheme.fromSeed(seedColor: brand, brightness: b),
-      );
+      final isApple =
+          target == TargetPlatform.macOS || target == TargetPlatform.iOS;
+      ThemeData theme(Brightness b, ColorScheme? system) {
+        if (isApple) {
+          final isDark = b == Brightness.dark;
+          final appleAccent = isDark
+              ? const Color(0xFF0A84FF)
+              : const Color(0xFF007AFF);
+          return ThemeData(
+            platform: target,
+            brightness: b,
+            splashFactory: NoSplash.splashFactory,
+            highlightColor: Colors.transparent,
+            colorScheme: ColorScheme.fromSeed(
+              seedColor: appleAccent,
+              brightness: b,
+            ).copyWith(primary: appleAccent),
+          );
+        }
+        final scheme =
+            system ?? ColorScheme.fromSeed(seedColor: brand, brightness: b);
+        if (target == TargetPlatform.linux) {
+          return ThemeData(
+            platform: target,
+            brightness: b,
+            colorScheme: scheme,
+          );
+        }
+        return ThemeData(
+          useMaterial3: true,
+          platform: target,
+          brightness: b,
+          colorScheme: scheme,
+          dividerTheme: DividerThemeData(
+            color: scheme.outlineVariant,
+            thickness: 1,
+          ),
+          appBarTheme: AppBarTheme(
+            backgroundColor: scheme.surface,
+            foregroundColor: scheme.onSurface,
+            scrolledUnderElevation: 3,
+            surfaceTintColor: scheme.surfaceTint,
+          ),
+          navigationBarTheme: NavigationBarThemeData(
+            backgroundColor: scheme.surfaceContainer,
+            indicatorColor: scheme.secondaryContainer,
+          ),
+          navigationRailTheme: NavigationRailThemeData(
+            backgroundColor: scheme.surface,
+            indicatorColor: scheme.secondaryContainer,
+          ),
+          searchBarTheme: SearchBarThemeData(
+            elevation: const WidgetStatePropertyAll(0),
+            backgroundColor: WidgetStatePropertyAll(
+              scheme.surfaceContainerHigh,
+            ),
+            shape: const WidgetStatePropertyAll(StadiumBorder()),
+          ),
+          bottomSheetTheme: BottomSheetThemeData(
+            backgroundColor: scheme.surfaceContainerLow,
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+            ),
+            showDragHandle: true,
+          ),
+          dialogTheme: DialogThemeData(
+            backgroundColor: scheme.surfaceContainerHigh,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(28),
+            ),
+          ),
+          cardTheme: CardThemeData(
+            color: scheme.surfaceContainerLow,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        );
+      }
+
       return MaterialApp(
         title: 'Collection Down',
         locale: locale,
@@ -285,11 +412,45 @@ class _CollectionAppState extends ConsumerState<CollectionApp> {
         theme: theme(Brightness.light, light),
         darkTheme: theme(Brightness.dark, dark),
         themeMode: mode,
-        home: const AndroidShell(),
+        builder: isApple
+            ? (context, child) {
+                final b = Theme.of(context).brightness;
+                final isDark = b == Brightness.dark;
+                final accent = isDark
+                    ? const Color(0xFF0A84FF)
+                    : const Color(0xFF007AFF);
+                Widget content = cu.CupertinoTheme(
+                  data: cu.CupertinoThemeData(
+                    brightness: b,
+                    primaryColor: accent,
+                  ),
+                  child: child!,
+                );
+                if (target == TargetPlatform.macOS) {
+                  content = mac.MacosTheme(
+                    data: isDark
+                        ? mac.MacosThemeData.dark().copyWith(
+                            primaryColor: accent,
+                          )
+                        : mac.MacosThemeData.light().copyWith(
+                            primaryColor: accent,
+                          ),
+                    child: content,
+                  );
+                }
+                return content;
+              }
+            : null,
+        home: switch (target) {
+          TargetPlatform.macOS => const MacShell(),
+          TargetPlatform.iOS => const AppleMobileShell(),
+          TargetPlatform.linux => const BreezeShell(),
+          _ => const AndroidShell(),
+        },
       );
     }
 
-    return widget.system
+    return widget.system && Platform.isAndroid
         ? DynamicColorBuilder(builder: mobile)
         : mobile(null, null);
   }

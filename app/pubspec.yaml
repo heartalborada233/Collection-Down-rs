@@ -7,6 +7,8 @@ environment:
   sdk: ^3.14.0
 
 dependencies:
+  macos_ui: ^2.2.0
+  share_plus: ^12.0.1
   dynamic_color: ^2.1.0
   file_selector: ^1.1.0
   fluent_ui: ^4.18.2+1
@@ -28,6 +30,8 @@ dependencies:
   path_provider: ^2.1.7
   system_theme: ^3.3.1
   zxing2: ^0.2.4
+  cupertino_ui: ^1.1.8
+  cupertino_icons: ^2.0.0
 
 dev_dependencies:
   standard_message_codec: ^0.0.1+5
