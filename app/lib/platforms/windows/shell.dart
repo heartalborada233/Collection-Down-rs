@@ -28,8 +28,8 @@ class WindowsShellState extends ConsumerState<WindowsShell> {
   // navigation, instead of compressing the text to keep the pane expanded.
   static double paneWidth(BuildContext c) =>
       (240 + c.scaled(56) - 56).clamp(240.0, 320.0);
-  static bool canExpand(BuildContext c) =>
-      MediaQuery.sizeOf(c).width >= paneWidth(c) + 128 + c.scaled(640);
+  static double _expandedBreakpoint(BuildContext c) =>
+      paneWidth(c) + 128 + c.scaled(640);
 
   @override
   void initState() {
@@ -68,7 +68,7 @@ class WindowsShellState extends ConsumerState<WindowsShell> {
 
   void menu() {
     if (ModalRoute.isCurrentOf(context) != true) return;
-    if (canExpand(context)) {
+    if ((context.size?.width ?? 0) >= _expandedBreakpoint(context)) {
       setState(() => _collapsed = !_collapsed);
     } else {
       _nav.currentState?.togglePane();
@@ -159,27 +159,26 @@ class WindowsShellState extends ConsumerState<WindowsShell> {
 
   @override
   Widget build(BuildContext context) {
-    final m = ref.watch(appProvider);
+    final (tab, detail) = ref.watch(
+      appProvider.select((m) => (m.tab, m.tab == 0 && m.detail)),
+    );
     final active = ref.watch(activeProvider);
     if (widget.system) {
       ref.listen(draftProvider.select((d) => d.dirty), (_, dirty) {
         platform.invokeMethod<void>('dirty', dirty);
       });
     }
-    final open = canExpand(context) && !_collapsed;
-    final minimal = MediaQuery.sizeOf(context).width < 641;
-    final display = open
-        ? f.PaneDisplayMode.expanded
-        : minimal
-        ? f.PaneDisplayMode.minimal
-        : f.PaneDisplayMode.compact;
+    final pane = paneWidth(context);
+    final minExpanded = _expandedBreakpoint(context);
+    f.PaneDisplayMode? lastDisplay;
+    Widget? navigation;
     f.PaneItem destination(
       IconData icon,
       String title,
       String shortcut, {
       bool badge = false,
     }) => f.PaneItem(
-      body: FeatureBody(m),
+      body: const _WindowsPage(),
       contentBuilder: _paneContent,
       icon: Icon(icon),
       title: f.Tooltip(
@@ -203,6 +202,7 @@ class WindowsShellState extends ConsumerState<WindowsShell> {
         const SingleActivator(LogicalKeyboardKey.comma, control: true): () =>
             _go(2),
         const SingleActivator(LogicalKeyboardKey.f5): () {
+          final m = ref.read(appProvider);
           if (!m.busy && m.tab == 0) m.reload();
         },
         const SingleActivator(LogicalKeyboardKey.escape): back,
@@ -231,51 +231,129 @@ class WindowsShellState extends ConsumerState<WindowsShell> {
                 animationCurve: WindowsMotion.reposition,
               ),
             ),
-            child: f.NavigationView(
-              key: _nav,
-              pane: f.NavigationPane(
-                selected: m.tab,
-                onChanged: _go,
-                displayMode: display,
-                indicator: f.StickyNavigationIndicator(
-                  leftPadding: 12,
-                  indicatorSize: 3,
-                  duration: context.duration(
-                    context.fluent.fastAnimationDuration,
+            child: LayoutBuilder(
+              builder: (c, box) {
+                final display = box.maxWidth >= minExpanded && !_collapsed
+                    ? f.PaneDisplayMode.expanded
+                    : box.maxWidth < 641
+                    ? f.PaneDisplayMode.minimal
+                    : f.PaneDisplayMode.compact;
+                // Only recreate the pane when crossing a breakpoint. Its own
+                // layout still receives the exact constraints on every frame.
+                if (lastDisplay == display) return navigation!;
+                lastDisplay = display;
+                return navigation = f.NavigationView(
+                  key: _nav,
+                  pane: f.NavigationPane(
+                    selected: tab,
+                    onChanged: _go,
+                    displayMode: display,
+                    indicator: f.StickyNavigationIndicator(
+                      leftPadding: 12,
+                      indicatorSize: 3,
+                      duration: context.duration(
+                        context.fluent.fastAnimationDuration,
+                      ),
+                      curve: WindowsMotion.reposition,
+                    ),
+                    size: f.NavigationPaneSize(
+                      compactWidth: 48,
+                      openWidth: pane,
+                      openMinWidth: 240,
+                      openMaxWidth: 320,
+                    ),
+                    toggleButton: widget.framed
+                        ? null
+                        : const f.PaneToggleButton(),
+                    items: [
+                      destination(f.WindowsIcons.search, '搜索', 'Ctrl+L'),
+                      destination(
+                        f.WindowsIcons.download,
+                        '下载',
+                        'Ctrl+J',
+                        badge: true,
+                      ),
+                    ],
+                    footerItems: [
+                      destination(f.WindowsIcons.settings, '设置', 'Ctrl+,'),
+                    ],
                   ),
-                  curve: WindowsMotion.reposition,
-                ),
-                size: f.NavigationPaneSize(
-                  compactWidth: 48,
-                  openWidth: paneWidth(context),
-                  openMinWidth: 240,
-                  openMaxWidth: 320,
-                ),
-                toggleButton: widget.framed ? null : const f.PaneToggleButton(),
-                items: [
-                  destination(f.WindowsIcons.search, '搜索', 'Ctrl+L'),
-                  destination(
-                    f.WindowsIcons.download,
-                    '下载',
-                    'Ctrl+J',
-                    badge: true,
+                  // Keep the page's focus and scroll semantics below a stable
+                  // boundary so switching tabs cannot reparent the entire pane.
+                  paneBodyBuilder: (_, body) => Semantics(
+                    container: true,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        _Entrance(
+                          tab: tab,
+                          detail: detail,
+                          child: body ?? const SizedBox.shrink(),
+                        ),
+                        const Positioned(
+                          top: 14,
+                          left: 24,
+                          right: 24,
+                          child: _ShellNotice(),
+                        ),
+                      ],
+                    ),
                   ),
-                ],
-                footerItems: [
-                  destination(f.WindowsIcons.settings, '设置', 'Ctrl+,'),
-                ],
-              ),
-              // Keep the page's focus and scroll semantics below a stable
-              // boundary so switching tabs cannot reparent the entire pane.
-              paneBodyBuilder: (_, body) => Semantics(
-                container: true,
-                child: _Entrance(
-                  key: ValueKey((m.tab, m.tab == 0 && m.detail)),
-                  drillIn: m.tab == 0 && m.detail,
-                  child: body ?? const SizedBox.shrink(),
-                ),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WindowsPage extends ConsumerWidget {
+  const _WindowsPage();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) =>
+      FeatureBody(ref.watch(appProvider));
+}
+
+/// Keep transient messages above the page so they don't move scroll anchors.
+class _ShellNotice extends ConsumerWidget {
+  const _ShellNotice();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (message, error) = ref.watch(
+      appProvider.select((m) => (m.message, m.messageError)),
+    );
+    return IgnorePointer(
+      ignoring: message.isEmpty,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: AnimatedSwitcher(
+            duration: context.duration(WindowsMotion.dialog),
+            reverseDuration: context.duration(WindowsMotion.dismiss),
+            switchInCurve: WindowsMotion.enter,
+            switchOutCurve: WindowsMotion.exit,
+            transitionBuilder: (child, progress) => FadeTransition(
+              opacity: progress,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, -.35),
+                  end: Offset.zero,
+                ).animate(progress),
+                child: child,
               ),
             ),
+            child: message.isEmpty
+                ? null
+                : Notice(
+                    message,
+                    key: ValueKey((message, error)),
+                    error: error,
+                    close: ref.read(appProvider).dismiss,
+                  ),
           ),
         ),
       ),
@@ -298,9 +376,9 @@ Widget _paneContent(BuildContext context, f.PaneItemContentData item) {
           ((box.maxWidth - rail) / (pane.openPaneWidth - pane.compactWidth))
               .clamp(0.0, 1.0);
       final opacity = const Interval(
-        .35,
+        .15,
         .85,
-        curve: WindowsMotion.reposition,
+        curve: Curves.easeOutCubic,
       ).transform(progress);
       return SizedBox(
         width: double.infinity,
@@ -316,14 +394,17 @@ Widget _paneContent(BuildContext context, f.PaneItemContentData item) {
               PositionedDirectional(
                 start: rail + 4,
                 end: item.infoBadge == null ? 8 : 40,
-                child: Opacity(
-                  opacity: opacity,
-                  child: DefaultTextStyle(
-                    style: style,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.clip,
-                    child: item.title!,
+                child: Transform.translate(
+                  offset: Offset(-6 * (1 - opacity), 0),
+                  child: Opacity(
+                    opacity: opacity,
+                    child: DefaultTextStyle(
+                      style: style,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.clip,
+                      child: item.title!,
+                    ),
                   ),
                 ),
               ),
@@ -344,30 +425,51 @@ Widget _paneContent(BuildContext context, f.PaneItemContentData item) {
 
 /// Animate only the new page. The previous page may hold a reference to the
 /// same changing search model or text controller.
-class _Entrance extends StatelessWidget {
-  const _Entrance({super.key, required this.child, required this.drillIn});
+class _Entrance extends StatefulWidget {
+  const _Entrance({
+    required this.tab,
+    required this.detail,
+    required this.child,
+  });
+  final int tab;
+  final bool detail;
   final Widget child;
-  final bool drillIn;
+
+  @override
+  State<_Entrance> createState() => _EntranceState();
+}
+
+class _EntranceState extends State<_Entrance> {
+  bool returning = false;
+
+  @override
+  void didUpdateWidget(_Entrance oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.tab != oldWidget.tab || widget.detail != oldWidget.detail) {
+      returning = oldWidget.detail && widget.tab == 0;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.disableAnimationsOf(context)) return child;
+    if (MediaQuery.disableAnimationsOf(context)) return widget.child;
+    final drill = widget.detail || returning;
     return TweenAnimationBuilder<double>(
+      key: ValueKey((widget.tab, widget.detail)),
       tween: Tween(begin: 0, end: 1),
-      duration: context.fluent.mediumAnimationDuration,
-      curve: WindowsMotion.enter,
-      child: RepaintBoundary(child: child),
+      duration: Duration(milliseconds: drill ? 340 : 280),
+      curve: drill ? const Cubic(.16, .84, .30, 1) : WindowsMotion.enter,
+      child: RepaintBoundary(child: widget.child),
       builder: (_, t, content) => Opacity(
-        opacity: t,
+        opacity: (t / (drill ? .72 : .62)).clamp(0, 1),
         alwaysIncludeSemantics: true,
-        child: drillIn
+        child: drill
             ? Transform.scale(
-                scale: .985 + .015 * t,
-                filterQuality: t == 1 ? null : FilterQuality.medium,
+                scale: 1 + (returning ? .05 : -.07) * (1 - t),
                 child: content,
               )
             : Transform.translate(
-                offset: Offset(0, 8 * (1 - t)),
+                offset: Offset(0, 32 * (1 - t)),
                 child: content,
               ),
       ),

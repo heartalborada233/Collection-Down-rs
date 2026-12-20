@@ -147,12 +147,12 @@ class _Caption extends ConsumerWidget {
             top: 0,
             bottom: 0,
             right: 0,
-            width: 224,
+            width: 146,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: [base.withValues(alpha: 0), base, base],
-                  stops: const [0, .32, 1],
+                  stops: const [0, .05, 1],
                 ),
               ),
             ),
@@ -162,26 +162,20 @@ class _Caption extends ConsumerWidget {
               SizedBox(
                 width: 48,
                 child: Center(
-                  child: Command(
-                    '返回搜索',
-                    f.WindowsIcons.back,
-                    canBack ? back : null,
-                    iconOnly: true,
+                  child: _CaptionCommand(
+                    back: true,
+                    invoke: canBack ? back : null,
                     inactive: !active && !c.contrast,
-                    shortcut: 'Alt+←',
                   ),
                 ),
               ),
               SizedBox(
                 width: 40,
                 child: Center(
-                  child: Command(
-                    '导航菜单',
-                    f.WindowsIcons.global_nav_button,
-                    menu,
-                    iconOnly: true,
+                  child: _CaptionCommand(
+                    back: false,
+                    invoke: menu,
                     inactive: !active && !c.contrast,
-                    shortcut: 'Alt+M',
                   ),
                 ),
               ),
@@ -207,6 +201,77 @@ class _Caption extends ConsumerWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Animate just the glyph. The Fluent button keeps its focus, target size and
+/// keyboard activation while the arrow or menu bars rebound on release.
+class _CaptionCommand extends StatefulWidget {
+  const _CaptionCommand({
+    required this.back,
+    required this.invoke,
+    required this.inactive,
+  });
+  final bool back, inactive;
+  final VoidCallback? invoke;
+
+  @override
+  State<_CaptionCommand> createState() => _CaptionCommandState();
+}
+
+class _CaptionCommandState extends State<_CaptionCommand>
+    with SingleTickerProviderStateMixin {
+  late final pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 330),
+  );
+
+  @override
+  void dispose() {
+    pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final back = widget.back;
+    final invoke = widget.invoke;
+    final animate = invoke != null && !MediaQuery.disableAnimationsOf(context);
+    return Listener(
+      onPointerDown: !animate ? null : (_) => pulse.value = 1,
+      onPointerUp: !animate ? null : (_) => pulse.reverse(),
+      onPointerCancel: !animate ? null : (_) => pulse.reverse(),
+      child: Command(
+        back ? '返回搜索' : '导航菜单',
+        back ? f.WindowsIcons.back : f.WindowsIcons.global_nav_button,
+        invoke == null
+            ? null
+            : () {
+                if (animate && pulse.isDismissed) pulse.reverse(from: 1);
+                invoke();
+              },
+        iconOnly: true,
+        iconSize: back ? 12 : 14,
+        inactive: widget.inactive,
+        shortcut: back ? 'Alt+←' : 'Alt+M',
+        iconBuilder: !animate
+            ? null
+            : (icon) => AnimatedBuilder(
+                animation: pulse,
+                child: icon,
+                builder: (_, child) {
+                  final t = WindowsMotion.easeInOut.transform(pulse.value);
+                  return Transform.translate(
+                    offset: Offset(back ? 1.4 * t : 0, 0),
+                    child: Transform.scale(
+                      scaleX: 1 - (back ? .32 : .48) * t,
+                      child: child,
+                    ),
+                  );
+                },
+              ),
       ),
     );
   }

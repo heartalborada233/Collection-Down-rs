@@ -51,6 +51,7 @@ class WindowsAppearance {
         ? _contrastResources()
         : brightness == Brightness.dark
         ? const f.ResourceDictionary.dark(
+            controlFillColorInputActive: Color(0xff242425),
             surfaceStrokeColorFlyout: Color(0x14ffffff),
           )
         : const f.ResourceDictionary.light(
@@ -71,13 +72,14 @@ class WindowsAppearance {
           key: color('highlight'),
       });
     }
+    final typography = _type(r.textFillColorPrimary);
     final base = f.FluentThemeData(
       brightness: brightness,
       // The package's automatic desktop density subtracts eight pixels from
       // a 32 px picker and from each navigation row.
       visualDensity: f.VisualDensity.standard,
-      typography: _type(r.textFillColorPrimary),
-      fasterAnimationDuration: motion ? WindowsMotion.press : Duration.zero,
+      typography: typography,
+      fasterAnimationDuration: motion ? WindowsMotion.hover : Duration.zero,
       fastAnimationDuration: motion ? WindowsMotion.feedback : Duration.zero,
       mediumAnimationDuration: motion ? WindowsMotion.entrance : Duration.zero,
       slowAnimationDuration: motion ? null : Duration.zero,
@@ -105,6 +107,24 @@ class WindowsAppearance {
           brightness,
           accent.defaultBrushFor(brightness),
           filled: true,
+        ),
+        hyperlinkButtonStyle: f.ButtonStyle(
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          ),
+          // Let HyperlinkButton resolve the accent for hover and press.
+          textStyle: const WidgetStatePropertyAll(
+            TextStyle(
+              fontWeight: FontWeight.w400,
+              fontSize: 14,
+              height: 20 / 14,
+            ),
+          ),
+          shape: const WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(4)),
+            ),
+          ),
         ),
       ),
       infoBarTheme: f.InfoBarThemeData(
@@ -138,19 +158,49 @@ class WindowsAppearance {
       acrylicBackgroundColor: contrast ? color('window') : null,
       acrylicFallbackColor: contrast ? color('window') : null,
       acrylicTintOpacity: mica ? null : 1,
-      dialogTheme: contrast
-          ? f.ContentDialogThemeData(
-              decoration: BoxDecoration(
-                color: color('window'),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: color('text'), width: 2),
-              ),
-              actionsDecoration: BoxDecoration(
-                color: color('window'),
-                border: Border(top: BorderSide(color: color('text'))),
-              ),
-            )
-          : null,
+      dialogTheme: f.ContentDialogThemeData(
+        padding: const EdgeInsets.all(24),
+        titlePadding: const EdgeInsets.only(bottom: 12),
+        bodyPadding: EdgeInsets.zero,
+        actionsPadding: const EdgeInsets.symmetric(
+          horizontal: 24,
+          vertical: 20,
+        ),
+        actionsSpacing: 8,
+        titleStyle: typography.subtitle,
+        bodyStyle: typography.body,
+        decoration: BoxDecoration(
+          color: contrast
+              ? color('window')
+              : brightness == Brightness.dark
+              ? const Color(0xff2b2b2b)
+              : const Color(0xffffffff),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: r.surfaceStrokeColorFlyout,
+            width: contrast ? 2 : 1,
+          ),
+          boxShadow: contrast
+              ? null
+              : const [
+                  BoxShadow(
+                    color: Color(0x52000000),
+                    blurRadius: 36,
+                    offset: Offset(0, 14),
+                  ),
+                  BoxShadow(
+                    color: Color(0x28000000),
+                    blurRadius: 8,
+                    offset: Offset(0, 2),
+                  ),
+                ],
+        ),
+        actionsDecoration: BoxDecoration(
+          color: r.solidBackgroundFillColorBase,
+          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(8)),
+          border: Border(top: BorderSide(color: r.dividerStrokeColorDefault)),
+        ),
+      ),
     );
     final checks = f.CheckboxThemeData.standard(base);
     WidgetStateProperty<Decoration?> rounded(
@@ -179,15 +229,15 @@ class WindowsAppearance {
     const radius = BorderRadius.all(Radius.circular(4));
     final dark = brightness == Brightness.dark;
     final top = filled
-        ? r.controlStrokeColorOnAccentDefault
+        ? const Color(0x14ffffff)
         : dark
-        ? r.controlStrokeColorSecondary
-        : r.controlStrokeColorDefault;
+        ? const Color(0x0dffffff)
+        : const Color(0x0f000000);
     final bottom = filled
-        ? r.controlStrokeColorOnAccentSecondary
+        ? (dark ? const Color(0x20000000) : const Color(0x55000000))
         : dark
-        ? r.controlStrokeColorDefault
-        : r.controlStrokeColorSecondary;
+        ? const Color(0x07ffffff)
+        : const Color(0x22000000);
     final bevel = f.RoundedRectangleGradientBorder(
       borderRadius: radius,
       width: 1,
@@ -195,11 +245,11 @@ class WindowsAppearance {
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         stops: filled
-            ? const [.9, 1]
+            ? const [0.0, 0.90, 1.0]
             : dark
-            ? const [0, .11]
-            : const [.89, 1],
-        colors: [top, bottom],
+            ? const [0.0, 0.11, 0.12]
+            : const [0.0, 0.89, 1.0],
+        colors: [top, top, bottom],
       ),
     );
     return f.ButtonStyle(

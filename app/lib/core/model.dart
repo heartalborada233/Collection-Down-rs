@@ -159,17 +159,37 @@ class AppModel extends ChangeNotifier {
     }
   }
 
-  bool? checked(int i) {
-    final set = children(i).toList();
-    final n = set.where(selected.contains).length;
-    return n == 0
-        ? false
-        : n == set.length
-        ? true
-        : null;
+  /// Count the complete subtree, including files on the parent and entries
+  /// hidden by a fold. Both the group label and checkbox use this snapshot.
+  ({int count, int total, bool? checked}) selection(int i) {
+    if (!group(i)) {
+      final on = selected.contains(i);
+      return (
+        count: on ? 1 : 0,
+        total: rows[i].assets.isEmpty ? 0 : 1,
+        checked: on,
+      );
+    }
+    var count = 0, total = 0;
+    for (final child in children(i)) {
+      total++;
+      if (selected.contains(child)) count++;
+    }
+    return (
+      count: count,
+      total: total,
+      checked: count == 0
+          ? false
+          : count == total
+          ? true
+          : null,
+    );
   }
 
-  void check(int i) {
+  bool? checked(int i) => selection(i).checked;
+
+  void check(int i, {bool inspect = false}) {
+    if (inspect && rows[i].assets.isNotEmpty) current = i;
     if (checked(i) == true) {
       selected.removeAll(children(i));
     } else {

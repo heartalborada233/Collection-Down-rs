@@ -15,9 +15,10 @@ class ResourceMenu extends StatefulWidget {
     required this.name,
     required this.toggle,
     this.inspect,
+    this.tile = false,
   });
   final Widget child;
-  final bool checked, selected;
+  final bool checked, selected, tile;
   final String name;
   final VoidCallback toggle;
   final VoidCallback? inspect;
@@ -57,12 +58,12 @@ class _ResourceMenuState extends State<ResourceMenu> {
               onPressed: () => Navigator.of(c).pop(id),
             );
         return MenuFlyout(
-          shape: c.contrast
-              ? RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  side: c.cardBorder,
-                )
-              : null,
+          color: c.flyoutFill,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: c.flyoutBorder,
+          ),
+          shadowColor: const Color(0x40000000),
           items: [
             option(
               widget.checked ? '取消选择' : '选择',
@@ -101,33 +102,35 @@ class _ResourceMenuState extends State<ResourceMenu> {
       controller: flyout,
       child: GestureDetector(
         onSecondaryTapUp: (event) => show(event.globalPosition),
-        child: MouseRegion(
-          onEnter: (_) => setState(() => hovered = true),
-          onExit: (_) => setState(() => hovered = false),
-          child: ControlFill(
-            key: const ValueKey('resource-highlight'),
-            color: widget.selected && hovered
-                ? context.colors.subtleFillColorTertiary
-                : widget.selected || hovered
-                ? context.colors.subtleFillColorSecondary
-                : null,
-            child: Padding(
-              padding: const EdgeInsetsDirectional.only(end: 8),
-              child: Row(
-                children: [
-                  Expanded(child: widget.child),
-                  Command(
-                    '更多操作',
-                    WindowsIcons.more,
-                    showFromButton,
-                    iconOnly: true,
-                    shortcut: 'Shift+F10',
+        child: widget.tile
+            ? widget.child
+            : MouseRegion(
+                onEnter: (_) => setState(() => hovered = true),
+                onExit: (_) => setState(() => hovered = false),
+                child: ControlFill(
+                  key: const ValueKey('resource-highlight'),
+                  color: widget.selected && hovered
+                      ? context.colors.subtleFillColorTertiary
+                      : widget.selected || hovered
+                      ? context.colors.subtleFillColorSecondary
+                      : null,
+                  child: Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    child: Row(
+                      children: [
+                        Expanded(child: widget.child),
+                        Command(
+                          '更多操作',
+                          WindowsIcons.more,
+                          showFromButton,
+                          iconOnly: true,
+                          shortcut: 'Shift+F10',
+                        ),
+                      ],
+                    ),
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
-        ),
       ),
     ),
   );

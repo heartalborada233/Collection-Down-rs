@@ -91,7 +91,9 @@ const wchar_t* WindowClassRegistrar::GetWindowClass() {
     WNDCLASS window_class{};
     window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
     window_class.lpszClassName = kWindowClassName;
-    window_class.style = CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
+    // The Flutter child draws the client area. Invalidating the entire
+    // parent for every size change adds redundant work during a live drag.
+    window_class.style = CS_DBLCLKS;
     window_class.cbClsExtra = 0;
     window_class.cbWndExtra = 0;
     window_class.hInstance = GetModuleHandle(nullptr);
@@ -134,10 +136,26 @@ bool Win32Window::Create(const std::wstring& title,
   UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
   double scale_factor = dpi / 96.0;
 
+  int scaled_width = Scale(size.width, scale_factor);
+  int scaled_height = Scale(size.height, scale_factor);
+  int x = Scale(origin.x, scale_factor);
+  int y = Scale(origin.y, scale_factor);
+
+  MONITORINFO monitor_info{};
+  monitor_info.cbSize = sizeof(monitor_info);
+  if (GetMonitorInfo(monitor, &monitor_info)) {
+    const RECT& work = monitor_info.rcWork;
+    const int work_w = work.right - work.left;
+    const int work_h = work.bottom - work.top;
+    if (scaled_width > work_w) scaled_width = work_w;
+    if (scaled_height > work_h) scaled_height = work_h;
+    x = work.left + (work_w - scaled_width) / 2;
+    y = work.top + (work_h - scaled_height) / 2;
+  }
+
   HWND window = CreateWindow(
-      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
-      Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
-      Scale(size.width, scale_factor), Scale(size.height, scale_factor),
+      window_class, title.c_str(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+      x, y, scaled_width, scaled_height,
       nullptr, nullptr, GetModuleHandle(nullptr), this);
 
   if (!window) {
@@ -198,12 +216,15 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
     }
     case WM_SIZE: {
-      RECT rect = GetClientArea();
-      if (child_content_ != nullptr) {
-        // Size and position the child window.
-        MoveWindow(child_content_, rect.left, rect.top, rect.right - rect.left,
-                   rect.bottom - rect.top, TRUE);
-      }
+      if (!child_content_ || wparam == SIZE_MINIMIZED) return 0;
+      const RECT area = GetClientArea();
+      const int width = area.right - area.left;
+      const int height = area.bottom - area.top;
+      if (width <= 0 || height <= 0) return 0;
+      // Notify Flutter of every new client size without MoveWindow(TRUE)'s
+      // synchronous UpdateWindow or copying the old swap chain contents.
+      SetWindowPos(child_content_, nullptr, 0, 0, width, height,
+                   SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
       return 0;
     }
 

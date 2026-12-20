@@ -234,15 +234,8 @@ class _CollectionAppState extends ConsumerState<CollectionApp> {
                     ? r.textFillColorPrimary
                     : theme.accentColor.defaultBrushFor(theme.brightness),
               );
-          final media = MediaQuery.of(context);
-          return MediaQuery(
-            data: media.copyWith(
-              highContrast: highContrast || media.highContrast,
-              disableAnimations: media.disableAnimations || !appearance.motion,
-              textScaler: appearance.textScale > media.textScaler.scale(1)
-                  ? TextScaler.linear(appearance.textScale)
-                  : media.textScaler,
-            ),
+          return _WindowsMedia(
+            appearance: appearance,
             child: Theme(
               data: ThemeData(
                 platform: TargetPlatform.windows,
@@ -253,14 +246,17 @@ class _CollectionAppState extends ConsumerState<CollectionApp> {
               child: WindowsFocusCues(
                 child: Material(
                   type: MaterialType.transparency,
-                  child: widget.framed
-                      ? WindowFrame(
-                          flags: flags,
-                          menu: () => shell.currentState?.menu(),
-                          back: () => shell.currentState?.back(),
-                          child: child!,
-                        )
-                      : child,
+                  child: DefaultTextStyle(
+                    style: theme.typography.body!,
+                    child: widget.framed
+                        ? WindowFrame(
+                            flags: flags,
+                            menu: () => shell.currentState?.menu(),
+                            back: () => shell.currentState?.back(),
+                            child: child!,
+                          )
+                        : child!,
+                  ),
                 ),
               ),
             ),
@@ -296,5 +292,28 @@ class _CollectionAppState extends ConsumerState<CollectionApp> {
     return widget.system
         ? DynamicColorBuilder(builder: mobile)
         : mobile(null, null);
+  }
+}
+
+/// Only the accessibility overrides depend on the complete MediaQuery. Keep
+/// the theme, window frame and navigator stable while the window is resizing.
+class _WindowsMedia extends StatelessWidget {
+  const _WindowsMedia({required this.appearance, required this.child});
+  final WindowsAppearance appearance;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    return MediaQuery(
+      data: media.copyWith(
+        highContrast: appearance.contrast || media.highContrast,
+        disableAnimations: media.disableAnimations || !appearance.motion,
+        textScaler: appearance.textScale > media.textScaler.scale(1)
+            ? TextScaler.linear(appearance.textScale)
+            : media.textScaler,
+      ),
+      child: child,
+    );
   }
 }

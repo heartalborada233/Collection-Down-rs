@@ -26,10 +26,29 @@ class WindowsDetail extends StatefulWidget {
 class _WindowsDetailState extends State<WindowsDetail> {
   AppModel get m => widget.m;
   bool confirming = false;
+  bool grid = true;
   final treeScroll = WindowsScrollController();
+  final gridScroll = WindowsScrollController();
+  final shortcuts = FocusNode(debugLabel: '资源详情', skipTraversal: true);
+
+  @override
+  void initState() {
+    super.initState();
+    // Pointer navigation may leave primary focus on the shell. Move it into
+    // the detail page once so Ctrl+A / Ctrl+D work before the first Tab.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          !shortcuts.hasFocus &&
+          ModalRoute.isCurrentOf(context) == true) {
+        shortcuts.requestFocus();
+      }
+    });
+  }
 
   @override
   void dispose() {
+    shortcuts.dispose();
+    gridScroll.dispose();
     treeScroll.dispose();
     super.dispose();
   }
@@ -48,6 +67,18 @@ class _WindowsDetailState extends State<WindowsDetail> {
   Widget build(BuildContext c) {
     final hasRows = m.rows.isNotEmpty;
     final canDownload = m.selected.isNotEmpty && !m.busy;
+    final resources = hasRows ? m.visible : const <int>[];
+    final inspector = hasRows
+        ? Surface(
+            child: Inspector(
+              m.rows[m.current],
+              m.catalog!.version,
+              key: ValueKey(m.rows[m.current].key),
+            ),
+          )
+        : null;
+    Widget? tree;
+    (bool, bool)? layout;
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyA, control: true): () =>
@@ -57,8 +88,7 @@ class _WindowsDetailState extends State<WindowsDetail> {
         },
       },
       child: Focus(
-        autofocus: true,
-        skipTraversal: true,
+        focusNode: shortcuts,
         child: LayoutBuilder(
           builder: (context, viewport) {
             final scrollTitle =
@@ -79,36 +109,36 @@ class _WindowsDetailState extends State<WindowsDetail> {
                             const gap = 16.0;
                             final split =
                                 box.maxWidth >= treeMin + gap + inspectorMin;
-                            final tree = Surface(
-                              padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
-                              child: _ResourceList(
-                                m,
-                                split: split,
-                                scroll: treeScroll,
-                                includeTitle: scrollTitle,
-                              ),
-                            );
-                            if (!split) return tree;
-                            final width = (box.maxWidth * .39)
+                            // Keep the catalog and controllers mounted as each
+                            // drag updates the width of the inspector.
+                            if (layout != (split, scrollTitle)) {
+                              layout = (split, scrollTitle);
+                              tree = Surface(
+                                padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+                                child: _ResourceList(
+                                  m,
+                                  split: split,
+                                  grid: grid,
+                                  visible: resources,
+                                  onToggle: () => setState(() => grid = !grid),
+                                  scroll: grid ? gridScroll : treeScroll,
+                                  includeTitle: scrollTitle,
+                                ),
+                              );
+                            }
+                            if (!split) return tree!;
+                            final width = (box.maxWidth * .36)
                                 .clamp(
                                   inspectorMin,
-                                  math.max(inspectorMin, 520.0),
+                                  math.max(inspectorMin, 480.0),
                                 )
                                 .toDouble();
                             return Row(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                Expanded(child: tree),
+                                Expanded(child: tree!),
                                 const SizedBox(width: gap),
-                                SizedBox(
-                                  width: width,
-                                  child: Surface(
-                                    child: Inspector(
-                                      m.rows[m.current],
-                                      m.catalog!.version,
-                                    ),
-                                  ),
-                                ),
+                                SizedBox(width: width, child: inspector),
                               ],
                             );
                           },
@@ -214,8 +244,8 @@ class _Identity extends StatelessWidget {
                         headingLevel: 1,
                         child: titleText(
                           m.title,
-                          context.type.subtitle,
-                          maxLines: 2,
+                          context.type.bodyStrong,
+                          maxLines: 1,
                         ),
                       )
                     : Heading(m.title, level: 1, maxLines: 2),
@@ -224,6 +254,8 @@ class _Identity extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   summary,
+                  maxLines: compact ? 1 : null,
+                  overflow: compact ? TextOverflow.ellipsis : null,
                   style: compact
                       ? context.caption
                       : TextStyle(color: context.secondary),
@@ -242,116 +274,247 @@ class _ResourceList extends StatelessWidget {
     this.m, {
     required this.split,
     required this.scroll,
+    required this.grid,
+    required this.visible,
+    required this.onToggle,
     required this.includeTitle,
   });
   final AppModel m;
-  final bool split, includeTitle;
+  final bool split, includeTitle, grid;
+  final List<int> visible;
+  final VoidCallback onToggle;
   final WindowsScrollController scroll;
   @override
   Widget build(BuildContext c) {
-    final visible = m.visible;
     final collapse = m.folded.isEmpty;
-    return CustomScrollView(
-      primary: false,
-      key: PageStorageKey(('resources', m.target?.id)),
-      controller: scroll,
-      slivers: [
-        SliverToBoxAdapter(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (includeTitle)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: _Identity(m, compact: true),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LayoutBuilder(
+          builder: (context, box) {
+            // Leave the two bulk operations named even on a narrow split pane.
+            final compact = box.maxWidth < 192 + c.scaled(275);
+            return f.CommandBar(
+              overflowBehavior: f.CommandBarOverflowBehavior.wrap,
+              primaryItems: [
+                f.CommandBarButton(
+                  icon: const Icon(f.WindowsIcons.select_all),
+                  label: const Text('全选'),
+                  tooltip: '全选 (Ctrl+A)',
+                  onPressed: m.selected.length < m.selectable
+                      ? () => m.selectAll(true)
+                      : null,
                 ),
-              f.CommandBar(
-                overflowBehavior: f.CommandBarOverflowBehavior.wrap,
-                primaryItems: [
+                f.CommandBarButton(
+                  icon: const Icon(f.WindowsIcons.clear_selection),
+                  label: Text(compact ? '清空' : '清空选择'),
+                  tooltip: '清空选择',
+                  onPressed: m.selected.isEmpty
+                      ? null
+                      : () => m.selectAll(false),
+                ),
+                if (Iterable<int>.generate(m.rows.length).any(m.group))
                   f.CommandBarButton(
-                    icon: const Icon(f.WindowsIcons.select_all),
-                    label: const Text('全选'),
-                    tooltip: '全选 (Ctrl+A)',
-                    onPressed: m.selected.length < m.selectable
-                        ? () => m.selectAll(true)
-                        : null,
-                  ),
-                  f.CommandBarButton(
-                    icon: const Icon(f.WindowsIcons.clear_selection),
-                    label: const Text('清空选择'),
-                    tooltip: '清空选择',
-                    onPressed: m.selected.isEmpty
-                        ? null
-                        : () => m.selectAll(false),
-                  ),
-                  if (Iterable<int>.generate(m.rows.length).any(m.group))
-                    f.CommandBarButton(
-                      icon: AnimatedRotation(
-                        turns: collapse ? .5 : 0,
-                        duration: c.duration(WindowsMotion.feedback),
-                        curve: WindowsMotion.control,
-                        child: const Icon(f.WindowsIcons.chevron_down),
-                      ),
-                      label: Text(collapse ? '全部折叠' : '全部展开'),
-                      onPressed: m.foldAll,
+                    icon: AnimatedRotation(
+                      turns: collapse ? .5 : 0,
+                      duration: c.duration(WindowsMotion.feedback),
+                      curve: WindowsMotion.control,
+                      child: const Icon(f.WindowsIcons.chevron_down),
                     ),
-                  f.CommandBarButton(
-                    icon: const Icon(f.WindowsIcons.refresh),
-                    label: const Text('刷新'),
-                    tooltip: '刷新详情 (F5)',
-                    onPressed: m.busy ? null : m.reload,
+                    label: compact ? null : Text(collapse ? '全部折叠' : '全部展开'),
+                    tooltip: collapse ? '全部折叠' : '全部展开',
+                    onPressed: m.foldAll,
                   ),
-                ],
-              ),
-              const Rule(),
-              if (m.error.isNotEmpty)
-                Notice(m.error, error: true, retry: m.reload),
-              if (m.catalog!.warnings.isNotEmpty)
-                Notice(
-                  m.catalog!.warnings.join(' · '),
-                  error: true,
-                  retry: m.reload,
+                f.CommandBarButton(
+                  icon: Icon(
+                    grid
+                        ? f.WindowsIcons.bulleted_list
+                        : f.WindowsIcons.grid_view,
+                  ),
+                  label: compact ? null : Text(grid ? '列表视图' : '网格视图'),
+                  tooltip: grid ? '列表视图' : '网格视图',
+                  onPressed: onToggle,
                 ),
+                f.CommandBarButton(
+                  icon: const Icon(f.WindowsIcons.refresh),
+                  label: compact ? null : const Text('刷新'),
+                  tooltip: '刷新详情 (F5)',
+                  onPressed: m.busy ? null : m.reload,
+                ),
+              ],
+            );
+          },
+        ),
+        const Rule(),
+        Expanded(
+          child: CustomScrollView(
+            primary: false,
+            key: PageStorageKey(('resources', m.target?.id, grid)),
+            controller: scroll,
+            slivers: [
+              if (includeTitle)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: _Identity(m, compact: true),
+                  ),
+                ),
+              if (m.error.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: Notice(m.error, error: true, retry: m.reload),
+                ),
+              if (m.catalog!.warnings.isNotEmpty)
+                SliverToBoxAdapter(
+                  child: Notice(
+                    m.catalog!.warnings.join(' · '),
+                    error: true,
+                    retry: m.reload,
+                  ),
+                ),
+              if (grid)
+                _ResourceGrid(m, visible, split)
+              else
+                SliverList.builder(
+                  itemCount: visible.length,
+                  itemBuilder: (context, i) => _Resource(
+                    m,
+                    visible[i],
+                    split,
+                    key: ValueKey(m.rows[visible[i]].key),
+                  ),
+                ),
+              const SliverToBoxAdapter(child: SizedBox(height: 8)),
             ],
           ),
         ),
-        SliverList.builder(
-          itemCount: visible.length,
-          itemBuilder: (context, i) => _Resource(
-            m,
-            visible[i],
-            split,
-            key: ValueKey(m.rows[visible[i]].key),
-          ),
-        ),
-        const SliverToBoxAdapter(child: SizedBox(height: 8)),
       ],
     );
   }
 }
 
+/// Pack only consecutive siblings into a grid row. A folder, a change
+/// of depth or the end of a branch always starts a new row. One lazy list
+/// avoids instantiating an off-screen grid for every category.
+class _ResourceGrid extends StatelessWidget {
+  const _ResourceGrid(this.m, this.visible, this.split);
+  final AppModel m;
+  final List<int> visible;
+  final bool split;
+
+  @override
+  Widget build(BuildContext context) {
+    const gap = 10.0;
+    final minWidth = 84 + context.scaled(44);
+    int? lastColumns;
+    Widget? rows;
+    return SliverLayoutBuilder(
+      builder: (c, box) {
+        final columns = math.max(
+          1,
+          ((box.crossAxisExtent - gap) / (minWidth + gap)).floor(),
+        );
+        if (lastColumns == columns) return rows!;
+        lastColumns = columns;
+        final lines = <(int, int)>[];
+        for (int start = 0; start < visible.length;) {
+          final index = visible[start];
+          var end = start + 1;
+          if (!m.group(index)) {
+            while (end < visible.length &&
+                end - start < columns &&
+                !m.group(visible[end]) &&
+                m.rows[visible[end]].depth == m.rows[index].depth) {
+              end++;
+            }
+          }
+          lines.add((start, end));
+          start = end;
+        }
+        return rows = SliverList.builder(
+          itemCount: lines.length,
+          itemBuilder: (c, line) {
+            final (start, end) = lines[line];
+            final first = visible[start];
+            final depth = m.rows[first].depth;
+            if (m.group(first)) {
+              return Padding(
+                key: ValueKey(('folder', m.rows[first].key)),
+                padding: EdgeInsetsDirectional.only(
+                  top: line == 0 ? 4 : 10,
+                  bottom: 2,
+                  start: math.min(depth * 16.0, 48),
+                ),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: depth == 0
+                        ? c.colors.subtleFillColorSecondary
+                        : c.colors.cardBackgroundFillColorSecondary,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: _Resource(m, first, split, grid: true),
+                ),
+              );
+            }
+            return Padding(
+              key: ValueKey(('row', m.rows[first].key)),
+              padding: EdgeInsetsDirectional.fromSTEB(
+                gap + (depth - 1).clamp(0, 3) * 16,
+                gap,
+                gap,
+                0,
+              ),
+              child: Row(
+                children: [
+                  for (var i = 0; i < columns; i++) ...[
+                    if (i > 0) const SizedBox(width: gap),
+                    Expanded(
+                      child: start + i < end
+                          ? _Resource(
+                              m,
+                              visible[start + i],
+                              split,
+                              grid: true,
+                              key: ValueKey(m.rows[visible[start + i]].key),
+                            )
+                          : const SizedBox.shrink(),
+                    ),
+                  ],
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
 class _Resource extends StatelessWidget {
-  const _Resource(this.m, this.index, this.split, {super.key});
+  const _Resource(
+    this.m,
+    this.index,
+    this.split, {
+    super.key,
+    this.grid = false,
+  });
   final AppModel m;
   final int index;
-  final bool split;
+  final bool split, grid;
 
   @override
   Widget build(BuildContext c) {
     final row = m.rows[index];
     final group = m.group(index), closed = m.folded.contains(index);
-    final checked = m.checked(index);
+    final selection = m.selection(index);
+    final checked = selection.checked;
     final active = split && m.current == index;
     final thumb = row.assets.where((a) => a.thumbnail.isNotEmpty).firstOrNull;
-    final formats = row.assets
-        .map((a) => a.format.split(' · ').first)
-        .toSet()
-        .join('  ·  ');
     void inspect() {
       m.selectRow(index);
       if (!split) {
         showWindowsDialog<void>(
           context: c,
+          barrierDismissible: true,
           builder: (d) => f.ContentDialog(
             constraints: const BoxConstraints(maxWidth: 510),
             content: Inspector(row, m.catalog!.version),
@@ -366,6 +529,38 @@ class _Resource extends StatelessWidget {
       }
     }
 
+    if (grid && !group) {
+      void toggle() => m.check(index, inspect: split);
+      return ResourceMenu(
+        tile: true,
+        selected: active,
+        checked: checked == true,
+        name: row.name,
+        toggle: toggle,
+        inspect: inspect,
+        child: _GridCard(
+          row: row,
+          thumbnail: thumb,
+          checked: checked == true,
+          current: active,
+          activate: split ? toggle : inspect,
+          toggle: toggle,
+          preview: !split || row.assets.isEmpty
+              ? null
+              : () => showPreview(
+                  c,
+                  m.catalog!.version,
+                  thumb ?? row.assets.first,
+                  resource: row,
+                ),
+        ),
+      );
+    }
+
+    final formats = row.assets
+        .map((a) => a.format.split(' · ').first)
+        .toSet()
+        .join('  ·  ');
     final name = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -396,7 +591,9 @@ class _Resource extends StatelessWidget {
       toggle: () => m.check(index),
       inspect: row.assets.isEmpty ? null : inspect,
       child: Padding(
-        padding: EdgeInsets.only(left: math.min(12.0 * row.depth, 36.0)),
+        padding: EdgeInsetsDirectional.only(
+          start: grid ? 0 : math.min(12.0 * row.depth, 36.0),
+        ),
         child: Row(
           children: [
             SizedBox(
@@ -419,7 +616,7 @@ class _Resource extends StatelessWidget {
             Semantics(
               mixed: checked == null,
               child: f.Checkbox(
-                semanticLabel: '选择${row.name}',
+                semanticLabel: group ? '选择${row.name}下的全部资源' : '选择${row.name}',
                 checked: checked,
                 onChanged: (_) => m.check(index),
               ),
@@ -428,6 +625,7 @@ class _Resource extends StatelessWidget {
             Expanded(
               child: Semantics(
                 expanded: group ? !closed : null,
+                headingLevel: group ? (row.depth + 2).clamp(2, 6) : null,
                 child: ActionRow(
                   selected: group ? null : active,
                   transparent: true,
@@ -460,10 +658,30 @@ class _Resource extends StatelessWidget {
                           ),
                         ),
                       const SizedBox(width: 8),
+                      if (group && row.depth == 0) ...[
+                        Icon(
+                          closed
+                              ? f.WindowsIcons.folder
+                              : f.WindowsIcons.folder_open,
+                          color: c.accent,
+                          size: 16,
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       Expanded(child: name),
                       if (group) ...[
                         const SizedBox(width: 6),
-                        Text('${m.children(index).length} 项', style: c.caption),
+                        Text(
+                          selection.count == 0
+                              ? '${selection.total} 项'
+                              : '${selection.count} / ${selection.total} 项',
+                          style: c.caption?.copyWith(
+                            color: selection.count == 0
+                                ? c.secondary
+                                : c.accent,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
                       ] else if (!split)
                         Icon(
                           f.WindowsIcons.chevron_right,
@@ -480,6 +698,143 @@ class _Resource extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _GridCard extends StatelessWidget {
+  const _GridCard({
+    required this.row,
+    required this.thumbnail,
+    required this.checked,
+    required this.current,
+    required this.activate,
+    required this.toggle,
+    required this.preview,
+  });
+  final ResourceView row;
+  final AssetView? thumbnail;
+  final bool checked, current;
+  final VoidCallback activate, toggle;
+  final VoidCallback? preview;
+
+  @override
+  Widget build(BuildContext c) {
+    final hasVideo = row.assets.any((a) => a.kind == 1 || a.kind == 4);
+    return Stack(
+      children: [
+        f.Tooltip(
+          message: row.name,
+          excludeFromSemantics: true,
+          child: GestureDetector(
+            onDoubleTap: preview,
+            child: ActionRow(
+              onPressed: activate,
+              selected: current,
+              outline: true,
+              lift: false,
+              padding: EdgeInsets.zero,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AspectRatio(
+                    aspectRatio: 1,
+                    child: ClipRRect(
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(7),
+                      ),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Cover(
+                            thumbnail?.thumbnail ?? '',
+                            icon: hasVideo
+                                ? f.WindowsIcons.video
+                                : f.WindowsIcons.picture,
+                          ),
+                          if (hasVideo && thumbnail != null)
+                            PositionedDirectional(
+                              bottom: 6,
+                              start: 6,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: c.contrast
+                                      ? c.colors.solidBackgroundFillColorBase
+                                      : const Color(0xb81a1a1a),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 2,
+                                  ),
+                                  child: Icon(
+                                    f.WindowsIcons.video,
+                                    size: 12,
+                                    color: c.contrast
+                                        ? c.accent
+                                        : const Color(0xffffffff),
+                                    semanticLabel: '包含视频',
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 6, 8, 7),
+                    child: SizedBox(
+                      height: c.scaled(32).ceilToDouble(),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          row.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: c.type.caption,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        PositionedDirectional(
+          top: 7,
+          end: 7,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: c.colors.solidBackgroundFillColorBase,
+              borderRadius: BorderRadius.circular(4),
+            ),
+            child: f.Checkbox(
+              semanticLabel: '选择${row.name}',
+              checked: checked,
+              onChanged: (_) => toggle(),
+            ),
+          ),
+        ),
+        if (checked || current)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: checked || c.contrast
+                        ? c.accent
+                        : c.accent.withValues(alpha: .65),
+                    width: checked ? 2 : 1,
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -529,7 +884,7 @@ class _InspectorState extends State<Inspector> {
                 space,
                 onPreview: image == null
                     ? null
-                    : () => showPreview(c, version, image),
+                    : () => showPreview(c, version, image, resource: resource),
               ),
               const SizedBox(height: 16),
               Wrap(
@@ -554,55 +909,47 @@ class _InspectorState extends State<Inspector> {
   }
 
   Widget _file(BuildContext c, AssetView asset) {
-    void preview() => showPreview(c, version, asset);
     return f.Tooltip(
       excludeFromSemantics: true,
       message: asset.relative,
-      child: Row(
-        children: [
-          Expanded(
-            child: ActionRow(
-              label: asset.relative,
-              onPressed: preview,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-              child: Row(
+      child: ActionRow(
+        key: ValueKey(('preview-file', asset.index)),
+        label: '打开预览 · ${asset.relative}',
+        onPressed: () => showPreview(c, version, asset, resource: resource),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        child: Row(
+          children: [
+            Icon(
+              switch (asset.kind) {
+                1 || 4 => f.WindowsIcons.play,
+                2 => f.WindowsIcons.document,
+                _ => f.WindowsIcons.picture,
+              },
+              color: c.accent,
+              size: 16,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(
-                    switch (asset.kind) {
-                      1 || 4 => f.WindowsIcons.play,
-                      2 => f.WindowsIcons.document,
-                      _ => f.WindowsIcons.picture,
-                    },
-                    color: c.accent,
-                    size: 16,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(asset.label),
-                        const SizedBox(height: 2),
-                        Text(asset.format, style: c.caption),
-                      ],
-                    ),
-                  ),
+                  Text(asset.label),
+                  const SizedBox(height: 2),
+                  Text(asset.format, style: c.caption),
                 ],
               ),
             ),
-          ),
-          SizedBox.square(
-            dimension: 32,
-            child: Command(
-              '打开预览 · ${asset.label}',
-              f.WindowsIcons.open_in_new_window,
-              preview,
-              iconOnly: true,
-              iconSize: 14,
+            const SizedBox(width: 12),
+            ExcludeSemantics(
+              child: Icon(
+                f.WindowsIcons.open_in_new_window,
+                size: 14,
+                color: c.secondary,
+              ),
             ),
-          ),
-          const SizedBox(width: 4),
-        ],
+            const SizedBox(width: 4),
+          ],
+        ),
       ),
     );
   }

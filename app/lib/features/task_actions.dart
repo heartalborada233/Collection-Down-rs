@@ -9,6 +9,18 @@ import 'preview.dart';
 
 const finished = {'done', 'skipped'};
 
+Future<void> openWindowsDirectory(AppModel model, String directory) async {
+  try {
+    if (directory.isEmpty || !await Directory(directory).exists()) {
+      throw Exception('下载目录不存在，请在设置中选择有效的保存位置。');
+    }
+    final result = await Process.run('explorer.exe', [directory]);
+    if (result.exitCode > 1) throw Exception('无法打开文件夹');
+  } catch (e) {
+    model.tell(readable(e), failed: true);
+  }
+}
+
 Future<void> openDownload(
   BuildContext c,
   AppModel model,
@@ -18,8 +30,7 @@ Future<void> openDownload(
 }) async {
   try {
     if (folder) {
-      final result = await Process.run('explorer.exe', [p.dirname(task.path)]);
-      if (result.exitCode > 1) throw Exception('无法打开文件夹');
+      await openWindowsDirectory(model, p.dirname(task.path));
     } else if (!external &&
         previewTypes.contains(p.extension(task.relative).toLowerCase())) {
       await showLocal(c, task);
@@ -30,6 +41,37 @@ Future<void> openDownload(
       final result = await OpenFilex.open(task.path);
       if (result.type != ResultType.done) throw Exception(result.message);
     }
+  } catch (e) {
+    model.tell(readable(e), failed: true);
+  }
+}
+
+/// Opens the root folder for a task group.
+Future<void> openGroupFolder(
+  BuildContext c,
+  AppModel model,
+  String groupKey,
+  List<TaskView> doneTasks,
+) async {
+  if (doneTasks.isEmpty) return;
+  try {
+    final sample = doneTasks
+        .where((t) => t.path.isNotEmpty)
+        .map((t) => t.path)
+        .firstOrNull;
+    if (sample == null || sample.isEmpty) throw Exception('文件位置不可用');
+    var dir = p.dirname(sample);
+    var cursor = dir;
+    while (true) {
+      if (p.basename(cursor) == groupKey) {
+        dir = cursor;
+        break;
+      }
+      final parent = p.dirname(cursor);
+      if (parent == cursor) break;
+      cursor = parent;
+    }
+    await openWindowsDirectory(model, dir);
   } catch (e) {
     model.tell(readable(e), failed: true);
   }

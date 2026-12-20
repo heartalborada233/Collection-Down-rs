@@ -17,6 +17,7 @@ class WindowsSearch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final results = m.searched && !m.byId;
+    final captionHeight = 28 + context.scaled(56);
     return SearchFeed(
       m,
       withQuery: true,
@@ -25,8 +26,24 @@ class WindowsSearch extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Heading('资源搜索', level: 1),
-              const SizedBox(height: 20),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 16,
+                runSpacing: 12,
+                children: [
+                  const Heading('资源搜索', level: 1),
+                  ViewSelector(
+                    name: '查询方式',
+                    labels: modes,
+                    index: m.mode,
+                    onChanged: (i) {
+                      if (i != m.mode) m.changeMode(i, focusInput: false);
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
               _Query(m),
               if (m.busy && results) ...[
                 const SizedBox(height: 8),
@@ -36,7 +53,7 @@ class WindowsSearch extends StatelessWidget {
                 const SizedBox(height: 12),
                 Notice(m.error, error: true, retry: () => m.run(refresh: true)),
               ],
-              const SizedBox(height: 24),
+              const SizedBox(height: 18),
               if (results)
                 _ResultBar(m)
               else if (m.busy)
@@ -59,6 +76,10 @@ class WindowsSearch extends StatelessWidget {
               ? _ArchiveList(m)
               : SearchWaterfall(
                   m,
+                  // Fixed cover slots keep image decoding from reflowing
+                  // every later result in the same masonry column.
+                  tileExtent: (hit, width) =>
+                      width * (hit.suit ? 1 : 36 / 25) + captionHeight,
                   tile: (c, hit, correction) =>
                       _CoverTile(hit, correction, () => m.open(hit)),
                 ),
@@ -100,6 +121,7 @@ class _Query extends ConsumerWidget {
             cursorColor: c.colors.textFillColorPrimary,
             showCursor: true,
             decoration: inputDecoration(c),
+            foregroundDecoration: inputForegroundDecoration(c),
             focusNode: m.focus,
             placeholder: hints[m.mode],
             keyboardType: m.byId ? TextInputType.number : TextInputType.text,
@@ -111,16 +133,22 @@ class _Query extends ConsumerWidget {
             onSubmitted: (_) => m.run(),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
             suffixMode: f.OverlayVisibilityMode.editing,
-            suffix: Command(
-              '清空输入',
-              f.WindowsIcons.cancel,
-              () {
-                m.query.clear();
-                m.changed('');
-                m.focus.requestFocus();
-              },
-              iconOnly: true,
-              iconSize: 10,
+            suffix: Padding(
+              padding: const EdgeInsetsDirectional.only(end: 2),
+              child: SizedBox.square(
+                dimension: 26,
+                child: Command(
+                  '清空输入',
+                  f.WindowsIcons.cancel,
+                  () {
+                    m.query.clear();
+                    m.changed('');
+                    m.focus.requestFocus();
+                  },
+                  iconOnly: true,
+                  iconSize: 10,
+                ),
+              ),
             ),
           ),
         ),
@@ -156,18 +184,10 @@ class _Query extends ConsumerWidget {
     return FocusTraversalGroup(
       policy: WidgetOrderTraversalPolicy(),
       child: Surface(
+        padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ViewSelector(
-              name: '查询方式',
-              labels: modes,
-              index: m.mode,
-              onChanged: (i) {
-                if (i != m.mode) m.changeMode(i, focusInput: false);
-              },
-            ),
-            const SizedBox(height: 16),
             LayoutBuilder(
               builder: (context, box) {
                 // Leave room for at least a short placeholder and the clear command.
@@ -180,7 +200,7 @@ class _Query extends ConsumerWidget {
                 return Row(
                   children: [
                     Expanded(child: field),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 8),
                     actions,
                   ],
                 );
@@ -239,36 +259,43 @@ class _Suggestions extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Heading(recent ? '最近搜索' : '搜索示例'),
-        const SizedBox(height: 12),
-        Surface(
-          padding: const EdgeInsets.all(4),
-          child: Column(
-            children: [
-              for (final (i, entry) in entries.indexed) ...[
-                if (i != 0) const Rule(),
-                _Link(
-                  icon: [
-                    f.WindowsIcons.search,
-                    f.WindowsIcons.photo_collection,
-                    f.WindowsIcons.personalize,
-                  ][entry.$1],
-                  label: entry.$1 == 0
-                      ? entry.$2
-                      : '${entry.$1 == 1 ? '收藏集' : '装扮'} ${entry.$2}',
-                  description: [
-                    '按关键词搜索收藏集和装扮',
-                    '按收藏集 ID 查看资源',
-                    '按装扮 ID 查看组件',
-                  ][entry.$1],
-                  invoke: () =>
-                      m.changeMode(entry.$1, text: entry.$2, submit: true),
-                ),
+        const SizedBox(height: 10),
+        LayoutBuilder(
+          builder: (context, box) {
+            final cols = box.maxWidth >= 300 + c.scaled(420)
+                ? 3
+                : box.maxWidth >= 180 + c.scaled(280)
+                ? 2
+                : 1;
+            const gap = 10.0;
+            final cardW = (box.maxWidth - gap * (cols - 1)) / cols;
+            return Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              children: [
+                for (final entry in entries)
+                  SizedBox(
+                    width: cardW,
+                    child: _QuickChip(
+                      icon: [
+                        f.WindowsIcons.search,
+                        f.WindowsIcons.photo_collection,
+                        f.WindowsIcons.personalize,
+                      ][entry.$1],
+                      label: entry.$1 == 0
+                          ? entry.$2
+                          : '${entry.$1 == 1 ? '收藏集' : '装扮'} ${entry.$2}',
+                      description: ['关键词搜索', '收藏集 ID 直达', '装扮 ID 直达'][entry.$1],
+                      invoke: () =>
+                          m.changeMode(entry.$1, text: entry.$2, submit: true),
+                    ),
+                  ),
               ],
-            ],
-          ),
+            );
+          },
         ),
         if (downloads.isNotEmpty) ...[
-          const SizedBox(height: 24),
+          const SizedBox(height: 22),
           Row(
             children: [
               const Expanded(child: Heading('最近下载')),
@@ -278,13 +305,20 @@ class _Suggestions extends ConsumerWidget {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           Surface(
             padding: const EdgeInsets.all(4),
             child: Column(
               children: [
                 for (final (i, task) in downloads.indexed) ...[
-                  if (i != 0) const Rule(),
+                  if (i != 0)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 2,
+                      ),
+                      child: Rule(),
+                    ),
                   _Link(
                     icon: f.WindowsIcons.open_file,
                     label: path.basename(task.relative),
@@ -299,6 +333,54 @@ class _Suggestions extends ConsumerWidget {
       ],
     );
   }
+}
+
+class _QuickChip extends StatelessWidget {
+  const _QuickChip({
+    required this.icon,
+    required this.label,
+    required this.description,
+    required this.invoke,
+  });
+  final IconData icon;
+  final String label, description;
+  final VoidCallback invoke;
+  @override
+  Widget build(BuildContext c) => ActionRow(
+    onPressed: invoke,
+    outline: true,
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    child: Row(
+      children: [
+        Container(
+          width: 34,
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(4),
+            color: c.contrast ? null : c.accent.withValues(alpha: .10),
+          ),
+          child: Icon(icon, color: c.accent, size: 16),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              titleText(label, c.type.bodyStrong, maxLines: 1),
+              const SizedBox(height: 2),
+              Text(
+                description,
+                style: c.caption,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _Link extends StatelessWidget {
@@ -441,16 +523,56 @@ class _CoverTile extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ClipRRect(
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(7),
-              ),
-              child: Cover.result(
-                hit,
-                correction: correction,
-                icon: hit.suit
-                    ? f.WindowsIcons.personalize
-                    : f.WindowsIcons.photo_collection,
+            Expanded(
+              child: ClipRRect(
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(7),
+                ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Cover.result(
+                      hit,
+                      correction: correction,
+                      icon: hit.suit
+                          ? f.WindowsIcons.personalize
+                          : f.WindowsIcons.photo_collection,
+                    ),
+                    PositionedDirectional(
+                      top: 8,
+                      end: 8,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: c.contrast
+                              ? c.colors.solidBackgroundFillColorBase
+                              : const Color(0xb81a1a1a),
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color: c.contrast
+                                ? c.colors.textFillColorPrimary
+                                : const Color(0x26ffffff),
+                          ),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          child: Text(
+                            kind,
+                            style: c.type.caption?.copyWith(
+                              fontSize: 11,
+                              height: 14 / 11,
+                              color: c.contrast
+                                  ? c.colors.textFillColorPrimary
+                                  : const Color(0xf0ffffff),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             Padding(
@@ -460,7 +582,7 @@ class _CoverTile extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
               child: Text(
-                '$kind   #${hit.id}',
+                '#${hit.id}',
                 style: c.caption,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

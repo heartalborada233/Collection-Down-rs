@@ -10,6 +10,66 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'controls.dart';
 import 'motion.dart';
 
+/// Limit the viewer to the content area. The transparent space around this
+/// surface belongs to the dialog route's dismissible modal barrier.
+class PreviewSurface extends StatelessWidget {
+  const PreviewSurface({super.key, required this.child, this.aspectRatio});
+  final Widget child;
+  final double? aspectRatio;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (c, box) {
+      final maxWidth = math.min(
+        920.0,
+        box.maxWidth - (box.maxWidth * .2).clamp(40.0, 260.0),
+      );
+      final maxHeight = math.min(700.0, box.maxHeight * .82);
+      // Portrait art needs much less side space than a video. Leave room
+      // for the title and controls, even when dimensions are unavailable.
+      final ratio = aspectRatio ?? 4 / 3;
+      final width = math.min(
+        maxWidth,
+        math.max(460.0, (maxHeight - 48) * ratio),
+      );
+      final height = math.min(maxHeight, math.max(320.0, width / ratio + 48));
+      final radius = BorderRadius.circular(8);
+      return Center(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            color: c.colors.solidBackgroundFillColorBase,
+            boxShadow: c.contrast
+                ? null
+                : const [
+                    BoxShadow(
+                      color: Color(0x50000000),
+                      blurRadius: 36,
+                      offset: Offset(0, 12),
+                    ),
+                  ],
+          ),
+          child: Container(
+            width: math.max(0, width),
+            height: height,
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              border: Border.fromBorderSide(c.flyoutBorder),
+            ),
+            child: Semantics(
+              container: true,
+              scopesRoute: true,
+              explicitChildNodes: true,
+              child: child,
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
 class PreviewWindow extends StatefulWidget {
   const PreviewWindow({
     super.key,
@@ -19,8 +79,13 @@ class PreviewWindow extends StatefulWidget {
     required this.toggle,
     required this.zoomable,
     required this.child,
+    this.counter,
+    this.onPrev,
+    this.onNext,
   });
   final String name;
+  final String? counter;
+  final VoidCallback? onPrev, onNext;
   final TransformationController transform;
   final bool playing, zoomable;
   final VoidCallback? toggle;
@@ -97,10 +162,71 @@ class _PreviewWindowState extends State<PreviewWindow>
             );
           }
 
+          final tools = <Widget>[
+            if (widget.onPrev != null)
+              Command(
+                '上一项',
+                f.WindowsIcons.chevron_left,
+                widget.onPrev,
+                iconOnly: true,
+                shortcut: '←',
+              ),
+            if (widget.onNext != null)
+              Command(
+                '下一项',
+                f.WindowsIcons.chevron_right,
+                widget.onNext,
+                iconOnly: true,
+                shortcut: '→',
+              ),
+            if (toggle != null)
+              Command(
+                playing ? '暂停' : '播放',
+                playing ? f.WindowsIcons.pause : f.WindowsIcons.play,
+                toggle,
+                iconOnly: true,
+                shortcut: 'Space',
+              ),
+            if (zoomable) ...[
+              Command(
+                '缩小',
+                f.WindowsIcons.remove,
+                () => zoom(.8),
+                iconOnly: true,
+                shortcut: 'Ctrl+−',
+              ),
+              Command(
+                '放大',
+                f.WindowsIcons.add,
+                () => zoom(1.25),
+                iconOnly: true,
+                shortcut: 'Ctrl++',
+              ),
+              Command(
+                '适应窗口',
+                f.WindowsIcons.fit_page,
+                reset,
+                iconOnly: true,
+                shortcut: 'Ctrl+0',
+              ),
+            ],
+          ];
+          final twoRows =
+              tools.isNotEmpty &&
+              box.maxWidth <
+                  56 +
+                      32 * tools.length +
+                      c.scaled(widget.counter == null ? 100 : 164);
           return CallbackShortcuts(
             bindings: {
               const SingleActivator(LogicalKeyboardKey.escape): close,
               const SingleActivator(LogicalKeyboardKey.space): ?toggle,
+              if (widget.onPrev != null)
+                const SingleActivator(LogicalKeyboardKey.arrowLeft):
+                    widget.onPrev!,
+              if (widget.onNext != null)
+                const SingleActivator(LogicalKeyboardKey.arrowRight):
+                    widget.onNext!,
               if (zoomable) ...{
                 const SingleActivator(
                   LogicalKeyboardKey.equal,
@@ -140,39 +266,22 @@ class _PreviewWindowState extends State<PreviewWindow>
                             ),
                           ),
                         ),
-                        if (toggle != null)
-                          Command(
-                            playing ? '暂停' : '播放',
-                            playing
-                                ? f.WindowsIcons.pause
-                                : f.WindowsIcons.play,
-                            toggle,
-                            iconOnly: true,
-                            shortcut: 'Space',
+                        if (widget.counter != null) ...[
+                          const SizedBox(width: 8),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: box.maxWidth * .38,
+                            ),
+                            child: Text(
+                              widget.counter!,
+                              style: c.caption,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                        if (zoomable) ...[
-                          Command(
-                            '缩小',
-                            f.WindowsIcons.remove,
-                            () => zoom(.8),
-                            iconOnly: true,
-                            shortcut: 'Ctrl+−',
-                          ),
-                          Command(
-                            '放大',
-                            f.WindowsIcons.add,
-                            () => zoom(1.25),
-                            iconOnly: true,
-                            shortcut: 'Ctrl++',
-                          ),
-                          Command(
-                            '适应窗口',
-                            f.WindowsIcons.fit_page,
-                            reset,
-                            iconOnly: true,
-                            shortcut: 'Ctrl+0',
-                          ),
+                          const SizedBox(width: 8),
                         ],
+                        if (!twoRows) ...tools,
                         Command(
                           '关闭预览',
                           f.WindowsIcons.cancel,
@@ -183,6 +292,14 @@ class _PreviewWindowState extends State<PreviewWindow>
                       ],
                     ),
                   ),
+                  if (twoRows)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Wrap(
+                        alignment: WrapAlignment.center,
+                        children: tools,
+                      ),
+                    ),
                   const Rule(),
                   Expanded(
                     child: ColoredBox(

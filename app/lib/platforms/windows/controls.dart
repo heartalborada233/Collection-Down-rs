@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import 'motion.dart';
+import 'scrolling.dart';
 
 part 'picker.dart';
 
@@ -19,6 +20,14 @@ extension WindowsContext on BuildContext {
   Duration duration(Duration value) =>
       MediaQuery.disableAnimationsOf(this) ? Duration.zero : value;
   Color get secondary => colors.textFillColorSecondary;
+  Color get flyoutFill => contrast
+      ? colors.solidBackgroundFillColorBase
+      : fluent.brightness == Brightness.dark
+      ? const Color(0xff2c2c2c)
+      : const Color(0xfffcfcfc);
+  BorderSide get flyoutBorder => contrast
+      ? cardBorder
+      : BorderSide(color: colors.surfaceStrokeColorFlyout);
   TextStyle? get caption => type.caption?.copyWith(color: secondary);
   double scaled(double value) => MediaQuery.textScalerOf(this).scale(value);
   BorderSide get cardBorder =>
@@ -77,15 +86,53 @@ class Heading extends StatelessWidget {
 WidgetStateProperty<BoxDecoration> inputDecoration(BuildContext c) =>
     WidgetStateProperty.resolveWith((states) {
       final r = c.colors;
+      final dark = c.fluent.brightness == Brightness.dark;
       final focused = states.contains(WidgetState.focused);
+      final disabled = states.contains(WidgetState.disabled);
       return BoxDecoration(
-        color: focused
+        color: disabled
+            ? r.controlFillColorDisabled
+            : focused
             ? r.controlFillColorInputActive
             : states.contains(WidgetState.hovered)
             ? r.controlFillColorSecondary
             : r.controlFillColorDefault,
         borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: r.controlStrokeColorDefault),
+        border: Border.all(
+          color: c.contrast
+              ? r.controlStrokeColorDefault
+              : dark
+              ? const Color(0x0bffffff)
+              : const Color(0x0f000000),
+        ),
+      );
+    });
+
+WidgetStateProperty<BoxDecoration> inputForegroundDecoration(BuildContext c) =>
+    WidgetStateProperty.resolveWith((states) {
+      final r = c.colors;
+      final dark = c.fluent.brightness == Brightness.dark;
+      if (states.contains(WidgetState.disabled)) {
+        return const BoxDecoration();
+      }
+      if (states.contains(WidgetState.focused)) {
+        return BoxDecoration(
+          borderRadius: BorderRadius.circular(4),
+          border: Border(bottom: BorderSide(color: c.accent, width: 2)),
+        );
+      }
+      return BoxDecoration(
+        borderRadius: BorderRadius.circular(4),
+        border: Border(
+          bottom: BorderSide(
+            color: c.contrast
+                ? r.controlStrongStrokeColorDefault
+                : dark
+                ? const Color(0x8affffff)
+                : const Color(0x72000000),
+            width: 1,
+          ),
+        ),
       );
     });
 
@@ -132,12 +179,14 @@ class Command extends StatelessWidget {
     this.focusNode,
     this.inactive = false,
     this.iconSize,
+    this.iconBuilder,
   });
   final String label;
   final IconData icon;
   final VoidCallback? invoke;
   final bool primary, iconOnly, inactive;
   final double? iconSize;
+  final Widget Function(Widget icon)? iconBuilder;
   final String? shortcut;
   final FocusNode? focusNode;
 
@@ -145,12 +194,29 @@ class Command extends StatelessWidget {
   Widget build(BuildContext context) {
     final button = Row(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Icon(icon, size: iconSize ?? 14),
+        SizedBox(
+          height: 18,
+          child: Center(child: Icon(icon, size: iconSize ?? 13.5)),
+        ),
         const SizedBox(width: 8),
-        Flexible(child: Text(label, textAlign: TextAlign.center)),
+        Flexible(
+          child: Transform.translate(
+            offset: const Offset(0, -0.5),
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              textHeightBehavior: const TextHeightBehavior(
+                applyHeightToFirstAscent: false,
+                applyHeightToLastDescent: false,
+              ),
+            ),
+          ),
+        ),
       ],
     );
+    final glyph = Icon(icon, size: iconSize ?? 16, semanticLabel: label);
     final result = iconOnly
         ? f.IconButton(
             focusNode: focusNode,
@@ -171,14 +237,23 @@ class Command extends StatelessWidget {
             ),
             icon: SizedBox.square(
               dimension: 16,
-              child: Center(
-                child: Icon(icon, size: iconSize ?? 16, semanticLabel: label),
-              ),
+              child: Center(child: iconBuilder?.call(glyph) ?? glyph),
             ),
           )
-        : primary
-        ? f.FilledButton(focusNode: focusNode, onPressed: invoke, child: button)
-        : f.Button(focusNode: focusNode, onPressed: invoke, child: button);
+        : ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 32),
+            child: primary
+                ? f.FilledButton(
+                    focusNode: focusNode,
+                    onPressed: invoke,
+                    child: button,
+                  )
+                : f.Button(
+                    focusNode: focusNode,
+                    onPressed: invoke,
+                    child: button,
+                  ),
+          );
     if (!iconOnly && shortcut == null) return result;
     return f.Tooltip(
       excludeFromSemantics: true,
@@ -199,6 +274,7 @@ class ActionRow extends StatelessWidget {
     this.padding = const EdgeInsets.all(12),
     this.focusNode,
     this.outline = false,
+    this.lift = true,
     this.transparent = false,
   });
   final VoidCallback onPressed;
@@ -207,7 +283,7 @@ class ActionRow extends StatelessWidget {
   final String? label;
   final EdgeInsetsGeometry padding;
   final FocusNode? focusNode;
-  final bool outline, transparent;
+  final bool outline, lift, transparent;
   @override
   Widget build(BuildContext context) {
     final r = context.colors;
@@ -252,7 +328,7 @@ class ActionRow extends StatelessWidget {
             ),
           ),
         );
-        if (!outline || MediaQuery.disableAnimationsOf(c)) return row;
+        if (!outline || !lift || MediaQuery.disableAnimationsOf(c)) return row;
         return TweenAnimationBuilder<double>(
           tween: Tween(
             end: pressed
@@ -354,7 +430,7 @@ class _ViewSelectorState extends State<ViewSelector> {
       measure.layout();
       widths.add(measure.width.ceilToDouble() + 28);
     }
-    final height = measure.height.ceilToDouble() + 12;
+    final height = math.max(32.0, measure.height.ceilToDouble() + 12);
     measure.dispose();
     double offset(int count) =>
         widths.take(count).fold<double>(0, (a, b) => a + b);
@@ -370,6 +446,7 @@ class _ViewSelectorState extends State<ViewSelector> {
           );
         }
         final r = c.colors;
+        final dark = c.fluent.brightness == Brightness.dark;
         return CallbackShortcuts(
           bindings: {
             const SingleActivator(LogicalKeyboardKey.arrowLeft): () => move(-1),
@@ -385,23 +462,35 @@ class _ViewSelectorState extends State<ViewSelector> {
             explicitChildNodes: true,
             child: Align(
               alignment: AlignmentDirectional.centerStart,
-              child: Container(
+              widthFactor: 1,
+              child: SizedBox(
                 width: needed,
                 height: height,
-                decoration: BoxDecoration(
-                  color: r.controlAltFillColorSecondary,
-                  borderRadius: BorderRadius.circular(4),
-                ),
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
+                    Positioned.fill(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: r.controlAltFillColorSecondary,
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                            color: c.contrast
+                                ? r.controlStrokeColorDefault
+                                : dark
+                                ? const Color(0x08ffffff)
+                                : const Color(0x08000000),
+                          ),
+                        ),
+                      ),
+                    ),
                     AnimatedPositionedDirectional(
-                      start: offset(widget.index) + 2,
-                      width: widths[widget.index] - 4,
-                      top: 2,
-                      bottom: 2,
+                      start: offset(widget.index),
+                      width: widths[widget.index],
+                      top: 0,
+                      bottom: 0,
                       duration: c.duration(WindowsMotion.dialog),
-                      curve: WindowsMotion.reposition,
+                      curve: WindowsMotion.enter,
                       child: DecoratedBox(
                         decoration: ShapeDecoration(
                           color: r.controlFillColorDefault,
@@ -421,7 +510,7 @@ class _ViewSelectorState extends State<ViewSelector> {
                             height: 3,
                             margin: const EdgeInsets.only(bottom: 1.5),
                             decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(2),
+                              borderRadius: BorderRadius.circular(1.5),
                               color: c.accent,
                             ),
                           ),
@@ -466,7 +555,10 @@ class _ViewSelectorState extends State<ViewSelector> {
             padding: const EdgeInsets.all(3),
             child: ControlFill(
               pressed: states.contains(WidgetState.pressed),
-              color: states.contains(WidgetState.pressed)
+              radius: 3,
+              color: active
+                  ? null
+                  : states.contains(WidgetState.pressed)
                   ? c.colors.subtleFillColorTertiary
                   : states.contains(WidgetState.hovered)
                   ? c.colors.subtleFillColorSecondary
@@ -525,6 +617,52 @@ class EmptyState extends StatelessWidget {
       ),
     ),
   );
+}
+
+enum WindowsProgressState { active, paused, error }
+
+/// WinUI 3 semantic ProgressBar with smooth determinate interpolation and
+/// distinct active, paused (caution), and error (critical) tints.
+class WindowsProgressBar extends StatelessWidget {
+  const WindowsProgressBar({
+    super.key,
+    required this.value,
+    this.state = WindowsProgressState.active,
+  });
+
+  final double? value;
+  final WindowsProgressState state;
+
+  @override
+  Widget build(BuildContext c) {
+    final activeColor = switch (state) {
+      WindowsProgressState.active => c.accent,
+      WindowsProgressState.paused =>
+        c.contrast
+            ? c.colors.textFillColorPrimary
+            : c.colors.systemFillColorCaution,
+      WindowsProgressState.error =>
+        c.contrast
+            ? c.colors.textFillColorPrimary
+            : c.colors.systemFillColorCritical,
+    };
+    if (value == null) {
+      return SizedBox(
+        width: double.infinity,
+        child: f.ProgressBar(value: null, activeColor: activeColor),
+      );
+    }
+    final target = (value!.clamp(0.0, 1.0) * 100).toDouble();
+    return SizedBox(
+      width: double.infinity,
+      child: TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: target),
+        duration: c.duration(WindowsMotion.feedback),
+        curve: WindowsMotion.control,
+        builder: (_, v, _) => f.ProgressBar(value: v, activeColor: activeColor),
+      ),
+    );
+  }
 }
 
 class Waiting extends StatelessWidget {

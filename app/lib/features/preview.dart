@@ -12,7 +12,8 @@ import 'package:lottie/lottie.dart';
 import '../core/bridge/api.dart' as api;
 import '../core/model.dart';
 import '../platforms/windows/preview.dart' as desktop;
-import '../platforms/windows/controls.dart';
+import '../platforms/windows/controls.dart' show Waiting;
+import '../platforms/windows/dialog.dart';
 import '../platforms/windows/motion.dart';
 import '../shared/components.dart' show windows, Notice;
 
@@ -32,10 +33,28 @@ const previewTypes = {
 };
 const videoTypes = {'.mp4', '.mov', '.webm', '.m4v'};
 
-Future<void> showPreview(BuildContext c, int version, AssetView asset) {
+Future<void> showPreview(
+  BuildContext c,
+  int version,
+  AssetView asset, {
+  ResourceView? resource,
+}) {
+  final siblings = resource?.assets;
+  final index = siblings?.indexOf(asset) ?? -1;
+  final gallery =
+      windows(c) && siblings != null && siblings.length > 1 && index >= 0;
   return _present(
     c,
-    _Viewer(version: version, asset: asset, name: asset.relative),
+    gallery
+        ? _GalleryViewer(
+            version: version,
+            assets: siblings,
+            initialIndex: index,
+          )
+        : _Viewer(version: version, asset: asset, name: asset.relative),
+    aspectRatio: resource != null && resource.width > 0 && resource.height > 0
+        ? resource.width / resource.height
+        : null,
   );
 }
 
@@ -49,37 +68,80 @@ Future<void> showLocal(BuildContext c, TaskView task) {
   );
 }
 
-Future<void> _present(BuildContext c, _Viewer view) {
-  final win = windows(c);
+Future<void> _present(BuildContext c, Widget view, {double? aspectRatio}) {
+  if (windows(c)) {
+    return showWindowsDialog<void>(
+      context: c,
+      barrierDismissible: true,
+      builder: (_) =>
+          desktop.PreviewSurface(aspectRatio: aspectRatio, child: view),
+    );
+  }
   return Navigator.of(c, rootNavigator: true).push<void>(
     PageRouteBuilder(
-      pageBuilder: (_, _, _) => win
-          ? Semantics(
-              container: true,
-              scopesRoute: true,
-              explicitChildNodes: true,
-              child: view,
-            )
-          : view,
-      transitionDuration: win
-          ? c.duration(WindowsMotion.entrance)
-          : const Duration(milliseconds: 165),
-      reverseTransitionDuration: win
-          ? c.duration(WindowsMotion.dismiss)
-          : const Duration(milliseconds: 300),
-      transitionsBuilder: (_, a, _, child) => win
-          ? WindowsSurfaceTransition(animation: a, child: child)
-          : FadeTransition(opacity: a, child: child),
+      pageBuilder: (_, _, _) => view,
+      transitionDuration: const Duration(milliseconds: 165),
+      reverseTransitionDuration: const Duration(milliseconds: 300),
+      transitionsBuilder: (_, a, _, child) =>
+          FadeTransition(opacity: a, child: child),
     ),
   );
 }
 
+class _GalleryViewer extends StatefulWidget {
+  const _GalleryViewer({
+    required this.version,
+    required this.assets,
+    required this.initialIndex,
+  });
+  final int version;
+  final List<AssetView> assets;
+  final int initialIndex;
+
+  @override
+  State<_GalleryViewer> createState() => _GalleryViewerState();
+}
+
+class _GalleryViewerState extends State<_GalleryViewer> {
+  late int index = widget.initialIndex;
+
+  void _step(int delta) {
+    setState(() => index = (index + delta) % widget.assets.length);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = widget.assets[index];
+    return _Viewer(
+      key: ValueKey((current.relative, index)),
+      version: widget.version,
+      asset: current,
+      name: current.relative,
+      counter: '${index + 1} / ${widget.assets.length}',
+      onPrev: () => _step(-1),
+      onNext: () => _step(1),
+    );
+  }
+}
+
 class _Viewer extends StatefulWidget {
-  const _Viewer({required this.name, this.asset, this.version, this.local});
+  const _Viewer({
+    super.key,
+    required this.name,
+    this.asset,
+    this.version,
+    this.local,
+    this.counter,
+    this.onPrev,
+    this.onNext,
+  });
   final int? version;
   final AssetView? asset;
   final String? local;
   final String name;
+  final String? counter;
+  final VoidCallback? onPrev;
+  final VoidCallback? onNext;
   @override
   State<_Viewer> createState() => _ViewerState();
 }
@@ -330,6 +392,9 @@ class _ViewerState extends State<_Viewer> {
       final image = controller == null && error == null && path != null;
       return desktop.PreviewWindow(
         name: p.basename(widget.name),
+        counter: widget.counter,
+        onPrev: widget.onPrev,
+        onNext: widget.onNext,
         transform: transform,
         playing: playing,
         zoomable: image,

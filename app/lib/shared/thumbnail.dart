@@ -86,12 +86,14 @@ class CoverThumbnail extends StatefulWidget {
     required this.placeholder,
     this.onAspectRatio,
     this.fadeIn = false,
+    this.filterQuality = FilterQuality.high,
   });
   final ImageProvider provider;
   final BoxFit fit;
   final Widget placeholder;
   final ValueChanged<double>? onAspectRatio;
   final bool fadeIn;
+  final FilterQuality filterQuality;
 
   @override
   State<CoverThumbnail> createState() => _CoverThumbnailState();
@@ -221,7 +223,7 @@ class _CoverThumbnailState extends State<CoverThumbnail> {
       width: double.infinity,
       height: double.infinity,
       fit: widget.fit,
-      filterQuality: FilterQuality.high,
+      filterQuality: widget.filterQuality,
     );
     if (!fade || MediaQuery.disableAnimationsOf(context)) return image;
     return TweenAnimationBuilder<double>(

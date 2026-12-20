@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:fluent_ui/fluent_ui.dart' as f;
 
+import '../platforms/windows/controls.dart' show WindowsProgressBar;
 import '../platforms/windows/dialog.dart';
 import '../core/model.dart' show SearchHit;
 import 'thumbnail.dart';
@@ -91,10 +92,7 @@ Widget spinner(BuildContext c, [double size = 26]) => SizedBox.square(
 
 Widget meter(BuildContext c, double? fraction) {
   if (windows(c)) {
-    return SizedBox(
-      width: double.infinity,
-      child: f.ProgressBar(value: fraction == null ? null : fraction * 100),
-    );
+    return WindowsProgressBar(value: fraction);
   }
   return LinearProgressIndicator(
     value: fraction,
@@ -252,37 +250,49 @@ class _CoverState extends State<Cover> {
     final desktop = windows(c);
     final primary = palette(c).primary;
     final scale = MediaQuery.devicePixelRatioOf(c);
+    // Resize and pane motion change constraints at display frequency. Reuse
+    // the decoded image widget until its pixel bucket or placeholder changes.
+    (int, bool, bool)? last;
+    Widget? content;
     return LayoutBuilder(
       builder: (context, box) {
         final width = box.maxWidth + widget.correction;
-        final placeholder = Center(
-          child: Icon(
-            widget.icon,
-            color: primary.withValues(alpha: .7),
-            size: width < 80 ? 21 : 36,
-          ),
-        );
-        final cover = ColoredBox(
-          color: primary.withValues(alpha: .075),
-          child: widget.url.isEmpty
-              ? placeholder
-              : CoverThumbnail(
-                  provider: ThumbnailImage(
-                    widget.url,
-                    thumbnailWidth(width, scale),
+        final pixels = thumbnailWidth(width, scale);
+        final small = width < 80;
+        final measure = hit != null && !box.hasTightHeight;
+        if (last != (pixels, small, measure)) {
+          last = (pixels, small, measure);
+          final placeholder = Center(
+            child: Icon(
+              widget.icon,
+              color: primary.withValues(alpha: .7),
+              size: small ? 21 : 36,
+            ),
+          );
+          content = ColoredBox(
+            color: primary.withValues(alpha: .075),
+            child: widget.url.isEmpty
+                ? placeholder
+                : CoverThumbnail(
+                    provider: ThumbnailImage(widget.url, pixels),
+                    filterQuality: desktop && hit != null
+                        ? FilterQuality.low
+                        : FilterQuality.high,
+                    onAspectRatio: hit == null
+                        ? widget.onAspectRatio
+                        : box.hasTightHeight
+                        ? null
+                        : rememberRatio,
+                    fit: widget.fit,
+                    fadeIn: desktop,
+                    placeholder: placeholder,
                   ),
-                  onAspectRatio: hit == null
-                      ? widget.onAspectRatio
-                      : rememberRatio,
-                  fit: widget.fit,
-                  fadeIn: desktop,
-                  placeholder: placeholder,
-                ),
-        );
-        if (hit == null) return cover;
+          );
+        }
+        if (!measure) return content!;
         return SizedBox(
           height: width / (_ratios[hit] ?? (hit.suit ? 1.0 : 25 / 36)),
-          child: cover,
+          child: content,
         );
       },
     );

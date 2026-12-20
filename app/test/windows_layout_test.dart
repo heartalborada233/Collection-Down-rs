@@ -5,6 +5,7 @@ import 'package:collection_down/platforms/windows/appearance.dart';
 import 'package:collection_down/platforms/windows/controls.dart';
 import 'package:collection_down/platforms/windows/scrolling.dart';
 import 'package:collection_down/platforms/windows/detail.dart';
+import 'package:collection_down/platforms/windows/transfer_row.dart';
 import 'package:fluent_ui/fluent_ui.dart' as f;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -158,8 +159,30 @@ void main() {
     await draw(t);
     for (final width in [1054.0, 1060.0]) {
       await resize(width);
-      expect(find.text('进度与大小'), width == 1054 ? findsNothing : findsOneWidget);
+      // Wide layout places group actions inline beside the header ActionRow;
+      // narrow layout stacks them beneath it.
+      expect(find.byType(TransferGroupCard), findsOneWidget);
+      final headerRect = t.getRect(
+        find.descendant(
+          of: find.byType(TransferGroupCard),
+          matching: find.byType(ActionRow),
+        ).first,
+      );
+      final removeRect = t.getRect(
+        find.bySemanticsLabel(RegExp('移除记录')).first,
+      );
+      if (width == 1054) {
+        expect(removeRect.top, greaterThanOrEqualTo(headerRect.bottom));
+      } else {
+        expect(removeRect.center.dy, lessThan(headerRect.bottom));
+      }
     }
+    await t.tap(find.textContaining('已完成').first);
+    await draw(t);
+    expect(
+      t.getRect(find.byType(TransferGroupCard)).height,
+      lessThanOrEqualTo(60),
+    );
   });
 
   testWidgets(

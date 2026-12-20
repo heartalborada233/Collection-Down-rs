@@ -46,12 +46,16 @@ class _SearchFeedState extends State<SearchFeed> {
     revision = m.searchRevision;
     if (widget.withQuery) m.focus.addListener(_onFocus);
     scroll.addListener(() {
-      if (m.searchRevision == revision && !reset) {
-        m.searchOffset = math.max(0, scroll.offset);
-      }
+      _rememberOffset(scroll.offset);
       _schedule();
     });
     _schedule();
+  }
+
+  void _rememberOffset(double pixels) {
+    if (m.searchRevision == revision && !reset) {
+      m.searchOffset = math.max(0, pixels);
+    }
   }
 
   void _onFocus() {
@@ -124,7 +128,12 @@ class _SearchFeedState extends State<SearchFeed> {
   Widget build(BuildContext c) {
     final view = NotificationListener<ScrollMetricsNotification>(
       onNotification: (event) {
-        if (event.depth == 0) _schedule();
+        if (event.depth == 0) {
+          // Masonry can correct the anchor during layout without notifying
+          // the scroll controller (e.g. a resize while deep in the feed).
+          _rememberOffset(event.metrics.pixels);
+          _schedule();
+        }
         return false;
       },
       child: CustomScrollView(
@@ -158,12 +167,20 @@ class _SearchFeedState extends State<SearchFeed> {
                 ? f.Tooltip(
                     message: '回到顶部',
                     excludeFromSemantics: true,
-                    child: f.Button(
-                      onPressed: _toTop,
-                      child: const Icon(
-                        f.WindowsIcons.up,
-                        size: 16,
-                        semanticLabel: '回到顶部',
+                    child: SizedBox.square(
+                      dimension: 36,
+                      child: f.Button(
+                        onPressed: _toTop,
+                        style: const f.ButtonStyle(
+                          padding: WidgetStatePropertyAll(EdgeInsets.zero),
+                        ),
+                        child: const Center(
+                          child: Icon(
+                            f.WindowsIcons.up,
+                            size: 14,
+                            semanticLabel: '回到顶部',
+                          ),
+                        ),
                       ),
                     ),
                   )
@@ -230,33 +247,53 @@ class _Continuation extends StatelessWidget {
   }
 }
 
-/// SliverMasonryGrid places each card in the shortest column. Cover.result
-/// measures the decoded frame, and titles can use either one or two lines.
+/// SliverLayoutBuilder also runs for scroll offset and paint extent changes.
+/// Reuse the delegate until the column count or its input data changes.
 class SearchWaterfall extends StatelessWidget {
-  const SearchWaterfall(this.m, {super.key, required this.tile});
+  const SearchWaterfall(
+    this.m, {
+    super.key,
+    required this.tile,
+    this.tileExtent,
+  });
   final AppModel m;
   final Widget Function(BuildContext, SearchHit, double correction) tile;
+  final double Function(SearchHit, double width)? tileExtent;
 
   @override
-  Widget build(BuildContext context) => SliverLayoutBuilder(
-    builder: (c, constraints) {
-      final desktop = windows(c);
-      final gap = desktop ? 16.0 : 12.0;
-      // Calculate the height with the full lane width, including the
-      // optional gutter. Otherwise a barely overflowing grid can shrink
-      // and expand forever as the scrollbar appears and disappears.
-      final gutter = desktop ? WindowsScrollBehavior.insetOf(c) : 0.0;
-      final width = constraints.crossAxisExtent + gutter;
-      final scale = MediaQuery.textScalerOf(c);
-      final minWidth = desktop ? 76 + scale.scale(100) : 75 + scale.scale(60);
-      final columns = math.max(1, ((width + gap) / (minWidth + gap)).floor());
-      return SliverMasonryGrid.count(
-        crossAxisCount: columns,
-        crossAxisSpacing: gap,
-        mainAxisSpacing: gap,
-        childCount: m.hits.length,
-        itemBuilder: (c, i) => tile(c, m.hits[i], gutter / columns),
-      );
-    },
-  );
+  Widget build(BuildContext context) {
+    final desktop = windows(context);
+    final gap = desktop ? 16.0 : 12.0;
+    final gutter = desktop ? WindowsScrollBehavior.insetOf(context) : 0.0;
+    final scale = MediaQuery.textScalerOf(context);
+    final minWidth = desktop ? 76 + scale.scale(100) : 75 + scale.scale(60);
+    final hits = m.hits;
+    final extent = tileExtent;
+    int? lastColumns;
+    SliverMasonryGrid? grid;
+    return SliverLayoutBuilder(
+      builder: (c, constraints) {
+        // Include the gutter for both column count and tile height, so a
+        // barely overflowing grid won't oscillate as the thumb appears.
+        final width = constraints.crossAxisExtent + gutter;
+        final columns = math.max(1, ((width + gap) / (minWidth + gap)).floor());
+        if (columns == lastColumns) return grid!;
+        lastColumns = columns;
+        final correction = gutter / columns;
+        return grid = SliverMasonryGrid.count(
+          key: ValueKey(m.searchRevision),
+          crossAxisCount: columns,
+          crossAxisSpacing: gap,
+          mainAxisSpacing: gap,
+          childCount: hits.length,
+          mainAxisExtentBuilder: extent == null
+              ? null
+              : (i, width) => i < hits.length
+                    ? extent(hits[i], width + correction)
+                    : null,
+          itemBuilder: (c, i) => tile(c, hits[i], correction),
+        );
+      },
+    );
+  }
 }

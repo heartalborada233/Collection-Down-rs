@@ -9,12 +9,14 @@ import 'motion.dart';
 Future<T?> showWindowsDialog<T>({
   required BuildContext context,
   required WidgetBuilder builder,
+  bool barrierDismissible = false,
 }) {
   final navigator = Navigator.of(context, rootNavigator: true);
   return navigator.push<T>(
     _DialogRoute<T>(
       context: context,
       builder: builder,
+      barrierDismissible: barrierDismissible,
       themes: InheritedTheme.capture(from: context, to: navigator.context),
     ),
   );
@@ -25,9 +27,9 @@ class _DialogRoute<T> extends f.FluentDialogRoute<T> {
     required super.context,
     required super.builder,
     required super.themes,
+    required super.barrierDismissible,
   }) : reverseTransitionDuration = context.duration(WindowsMotion.dismiss),
        super(
-         barrierDismissible: false,
          barrierColor: context.colors.smokeFillColorDefault,
          transitionDuration: context.duration(WindowsMotion.dialog),
          transitionBuilder: _transition,

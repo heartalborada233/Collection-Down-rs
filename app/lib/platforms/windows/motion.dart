@@ -4,12 +4,14 @@ import 'package:flutter/widgets.dart';
 /// elements already on screen time to accelerate before they settle.
 abstract final class WindowsMotion {
   static const press = Duration(milliseconds: 83);
+  static const hover = Duration(milliseconds: 150);
   static const feedback = Duration(milliseconds: 167);
   static const entrance = Duration(milliseconds: 250);
   static const lift = Duration(milliseconds: 260);
   static const dialog = Duration(milliseconds: 220);
   static const dismiss = Duration(milliseconds: 140);
 
+  static const easeInOut = Cubic(.45, 0, .55, 1);
   static const control = Cubic(.2, 0, .2, 1);
   static const reposition = Cubic(.4, 0, .4, 1);
   // Ease into the first rendered frame; a steeper (.1, .9) start made
@@ -128,12 +130,12 @@ class ControlFill extends StatelessWidget {
         MediaQuery.highContrastOf(context);
     return TweenAnimationBuilder<Color?>(
       tween: ColorTween(end: color ?? const Color(0x00000000)),
-      curve: WindowsMotion.control,
+      curve: pressed ? WindowsMotion.control : WindowsMotion.easeInOut,
       duration: instant
           ? Duration.zero
           : pressed
           ? WindowsMotion.press
-          : WindowsMotion.feedback,
+          : const Duration(milliseconds: 135),
       builder: (_, fill, content) => DecoratedBox(
         decoration: BoxDecoration(
           color: fill,

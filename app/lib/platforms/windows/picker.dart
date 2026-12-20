@@ -24,7 +24,7 @@ class _WindowsPickerState<T> extends State<WindowsPicker<T>>
   final overlay = OverlayPortalController();
   final trigger = FocusNode();
   final popup = FocusNode(skipTraversal: true);
-  final scroll = ScrollController(keepScrollOffset: false);
+  final scroll = WindowsScrollController(keepScrollOffset: false);
   late final motion = AnimationController(vsync: this);
   late final revealProgress = CurvedAnimation(
     parent: motion,
@@ -340,15 +340,20 @@ class _WindowsPickerState<T> extends State<WindowsPicker<T>>
                     width: 3,
                     child: chosen
                         ? Center(
-                            child: AnimatedContainer(
-                              width: 3,
-                              height: pressed ? 10 : 16,
-                              decoration: BoxDecoration(
-                                color: c.accent,
-                                borderRadius: BorderRadius.circular(1.5),
-                              ),
+                            child: TweenAnimationBuilder<double>(
+                              tween: Tween(end: pressed ? 0.625 : 1.0),
                               duration: c.duration(WindowsMotion.feedback),
-                              curve: WindowsMotion.control,
+                              curve: WindowsMotion.enter,
+                              builder: (_, sy, child) =>
+                                  Transform.scale(scaleY: sy, child: child),
+                              child: Container(
+                                width: 3,
+                                height: 16,
+                                decoration: BoxDecoration(
+                                  color: c.accent,
+                                  borderRadius: BorderRadius.circular(1.5),
+                                ),
+                              ),
                             ),
                           )
                         : null,

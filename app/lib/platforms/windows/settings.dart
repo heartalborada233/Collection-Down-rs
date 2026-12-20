@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/model.dart';
+import '../../features/task_actions.dart';
+import '../../shared/brand.dart';
 import '../../shared/components.dart';
 import 'controls.dart';
 import 'scrolling.dart';
@@ -127,9 +129,27 @@ class _WindowsSettingsState extends ConsumerState<WindowsSettings> {
                             f.WindowsIcons.folder_open,
                             '保存位置',
                             draft.directory,
-                            f.Button(
-                              onPressed: _choose,
-                              child: const Text('选择目录'),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                f.Button(
+                                  onPressed: _choose,
+                                  child: const Text('选择目录'),
+                                ),
+                                Command(
+                                  '打开目录',
+                                  f.WindowsIcons.open_folder_horizontal,
+                                  draft.directory.isEmpty
+                                      ? null
+                                      : () => openWindowsDirectory(
+                                          ref.read(appProvider),
+                                          draft.directory,
+                                        ),
+                                  iconOnly: true,
+                                ),
+                              ],
                             ),
                           ),
                           _Setting(
@@ -180,8 +200,33 @@ class _WindowsSettingsState extends ConsumerState<WindowsSettings> {
                                   : null,
                             ),
                         ]),
-                        const SizedBox(height: 12),
-                        Text('Collection Down   ·   0.1.0', style: c.caption),
+                        const SizedBox(height: 20),
+                        const Heading('关于', level: 3),
+                        const SizedBox(height: 8),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                          child: Row(
+                            children: [
+                              const CustomPaint(
+                                size: Size.square(20),
+                                painter: WindowsMark(),
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('Collection Down', style: c.type.body),
+                                    const SizedBox(height: 2),
+                                    Text('哔哩哔哩收藏集与个性装扮下载工具', style: c.caption),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Text('v0.1.0', style: c.caption),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -269,14 +314,21 @@ class _Setting extends StatelessWidget {
           children: [
             Padding(
               padding: EdgeInsets.only(top: stack ? 4 : 0),
-              child: Icon(icon, size: 18, color: c.secondary),
+              child: SizedBox(
+                width: 20,
+                child: Icon(
+                  icon,
+                  size: 18,
+                  color: c.colors.textFillColorPrimary,
+                ),
+              ),
             ),
             const SizedBox(width: 16),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(label),
+                  Text(label, style: c.type.body),
                   const SizedBox(height: 2),
                   Text(description, style: c.caption),
                   if (stack) ...[const SizedBox(height: 12), control],
@@ -378,6 +430,7 @@ class _LimitInputState extends State<_LimitInput> {
         cursorWidth: 1.5,
         cursorColor: c.colors.textFillColorPrimary,
         decoration: inputDecoration(c),
+        foregroundDecoration: inputForegroundDecoration(c),
         inputFormatters: [
           FilteringTextInputFormatter.digitsOnly,
           LengthLimitingTextInputFormatter(3),
