@@ -8,7 +8,7 @@ on:
       platform:
         type: choice
         default: all
-        options: [all, windows, android, macos, ios, linux]
+        options: [all, tui, windows, android, macos, ios, linux]
 permissions:
   contents: read
   pull-requests: read
@@ -19,6 +19,7 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
+      tui: ${{ steps.rust.outputs.tui }}
       windows: ${{ steps.filter.outputs.windows }}
       android: ${{ steps.filter.outputs.android }}
       macos: ${{ steps.filter.outputs.macos }}
@@ -26,6 +27,19 @@ jobs:
       linux: ${{ steps.filter.outputs.linux }}
     steps:
       - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: rust
+        with:
+          filters: |
+            tui:
+              - 'crates/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - 'app/rust/Cargo.toml'
+              - '.cargo/**'
+              - '.github/workflows/ci.yml'
+              - '.github/workflows/build-tui.yml'
+              - '.github/workflows/release.yml'
       - uses: dorny/paths-filter@v3
         id: filter
         with:
@@ -103,4 +117,7 @@ jobs:
     needs: changes
     if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'linux') || github.event_name != 'workflow_dispatch' && needs.changes.outputs.linux == 'true'
     uses: ./.github/workflows/build-linux.yml
-
+  tui:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'tui') || github.event_name != 'workflow_dispatch' && needs.changes.outputs.tui == 'true'
+    uses: ./.github/workflows/build-tui.yml

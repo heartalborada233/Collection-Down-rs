@@ -1,0 +1,91 @@
+name: Build TUI
+on: [workflow_call, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  package:
+    name: TUI / ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - platform: windows-arm64
+            os: windows-latest
+            target: aarch64-pc-windows-msvc
+          - platform: linux-x64-gnu
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - platform: linux-arm64-gnu
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - platform: linux-x64-musl
+            os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - platform: linux-arm64-musl
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+          - platform: macos-x64
+            os: macos-latest
+            target: x86_64-apple-darwin
+          - platform: macos-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+          - platform: android-termux-arm64
+            os: ubuntu-24.04
+            target: aarch64-linux-android
+    runs-on: ${{ matrix.os }}
+    env:
+      TARGET: ${{ matrix.target }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: tui-${{ matrix.target }}
+      - if: endsWith(matrix.target, '-musl')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          echo "CC_${TARGET//-/_}=musl-gcc" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_$(echo "$TARGET" | tr 'a-z-' 'A-Z_')_LINKER=musl-gcc" >> "$GITHUB_ENV"
+      - if: matrix.target == 'aarch64-linux-android'
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'ndk;27.3.13750724'
+      - name: Build Termux binary
+        if: matrix.target == 'aarch64-linux-android'
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
+          cargo install cargo-ndk --version 4.1.2 --locked
+          cargo ndk -t arm64-v8a -p 29 build --release --locked -p collection-down-rs
+      - name: Build desktop binary
+        if: matrix.target != 'aarch64-linux-android'
+        shell: bash
+        run: cargo build --release --locked -p collection-down-rs --target "$TARGET"
+      - name: Package TUI
+        shell: bash
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "collection-down-rs") | .version' | tr -d '\r')
+          base="dist/Collection-Down-$version-tui-$PLATFORM"
+          dir="target/$TARGET/release"
+          mkdir -p dist
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            export ZIP_PATH="$base.zip"
+            pwsh -NoProfile -Command 'Compress-Archive -Path "target/$env:TARGET/release/collection-down-rs.exe" -DestinationPath $env:ZIP_PATH'
+          else
+            test -x "$dir/collection-down-rs"
+            tar -czf "$base.tar.gz" -C "$dir" collection-down-rs
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tui-${{ matrix.platform }}
+          path: dist/*-tui-${{ matrix.platform }}.*
+          if-no-files-found: error
+          retention-days: 14
