@@ -64,7 +64,7 @@ jobs:
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
           cargo install cargo-ndk --version 4.1.2 --locked
-          cargo ndk -t arm64-v8a -p 29 build --release --locked -p collection-down-rs
+          cargo ndk -t arm64-v8a --platform 29 build --release --locked --package collection-down-rs
       - name: Build desktop binary
         if: matrix.target != 'aarch64-linux-android'
         shell: bash
