@@ -22,6 +22,8 @@ import '../apple/motion.dart';
 import '../../features/settings_controller.dart';
 import '../apple/tokens.dart';
 import '../controls.dart';
+import 'action_button.dart';
+import 'native_window.dart';
 
 // ---------------------------------------------------------------------------
 // Search
@@ -38,15 +40,17 @@ class MacSearchView extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         18,
-        AppleSpacing.macToolbarInset,
+        AppleSpacing.macContentInset,
         18,
         14,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SearchControls(m),
-          const SizedBox(height: 12),
+          if (!NativeMacWindow.present(context)) ...[
+            SearchControls(m),
+            const SizedBox(height: 12),
+          ],
           if (m.busy) ...[
             const AppleProgressBar(value: null),
             const SizedBox(height: 8),
@@ -80,7 +84,7 @@ class MacSearchView extends StatelessWidget {
                       caption: '换个关键词，或尝试 CSV 查询',
                       desktop: true,
                     )
-                  : _buildResults(context, pal, t),
+                  : _buildResults(pal, t),
             ),
           ] else if (m.busy)
             const Expanded(
@@ -93,52 +97,57 @@ class MacSearchView extends StatelessWidget {
     );
   }
 
-  Widget _buildResults(
-    BuildContext context,
-    ApplePalette pal,
-    AppleTypography t,
-  ) {
+  Widget _buildResults(ApplePalette pal, AppleTypography t) {
     if (m.csv) {
       return SearchFeed(
         m,
         slivers: [
-          SliverToBoxAdapter(
-            child: AppleGroupedCard(
-              desktop: true,
-              radius: AppleRadii.macCard,
-              dividerIndent: 16,
-              children: [
-                for (final h in m.hits)
-                  AppleHoverRow(
-                    desktop: true,
-                    onTap: () => m.open(h),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 11,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            h.name,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.body,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Text('#${h.id}', style: t.subheadline),
-                        const SizedBox(width: 6),
-                        Icon(
-                          AppleIcons.chevronRight,
-                          size: 13,
-                          color: pal.tertiaryLabel,
-                        ),
-                      ],
-                    ),
+          SliverList.builder(
+            itemCount: m.hits.length,
+            itemBuilder: (_, index) {
+              final hit = m.hits[index];
+              final radius = BorderRadius.circular(5);
+              return DecoratedBox(
+                decoration: BoxDecoration(
+                  color: index.isOdd ? pal.fillTertiary : null,
+                  borderRadius: radius,
+                ),
+                child: AppleHoverRow(
+                  desktop: true,
+                  borderRadius: radius,
+                  onTap: () => m.open(hit),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
                   ),
-              ],
-            ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        AppleIcons.stack,
+                        size: 15,
+                        color: pal.secondaryLabel,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          hit.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.body,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        '#${hit.id}',
+                        style: t.subheadline.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
         ],
       );
@@ -172,6 +181,12 @@ class _MacSearchSuggestions extends StatelessWidget {
         ? m.recent
         : const [(0, 'BanG Dream!'), (1, '106726'), (2, '67861')];
     final title = m.recent.isEmpty ? '搜索示例' : '最近搜索';
+    final (symbol, heading) = switch (m.mode) {
+      1 => (AppleIcons.stack, '按 ID 打开收藏集'),
+      2 => (AppleIcons.palette, '按 ID 打开装扮'),
+      3 => (AppleIcons.file, '查询 CSV 索引'),
+      _ => (AppleIcons.search, '查找收藏集与装扮'),
+    };
 
     return Align(
       alignment: Alignment.center,
@@ -182,16 +197,18 @@ class _MacSearchSuggestions extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Icon(AppleIcons.stack, size: 46, color: pal.tertiaryLabel),
+              Icon(symbol, size: 44, color: pal.tertiaryLabel),
               const SizedBox(height: 12),
               Text(
-                '查找收藏集与装扮',
+                heading,
                 textAlign: TextAlign.center,
-                style: t.largeTitle.copyWith(fontSize: 21),
+                style: t.largeTitle.copyWith(fontSize: 19),
               ),
               const SizedBox(height: 5),
               Text(
-                '按名称、ID 或 CSV 索引查找，支持拖入或 ⌘V 粘贴分享二维码',
+                NativeMacWindow.present(context)
+                    ? '按 ⌘F 输入${modes[m.mode]}，或拖入分享二维码。'
+                    : '按名称、ID 或 CSV 索引查找，支持拖入或 ⌘V 粘贴分享二维码',
                 textAlign: TextAlign.center,
                 style: t.subheadline,
               ),
@@ -207,7 +224,7 @@ class _MacSearchSuggestions extends StatelessWidget {
               ),
               AppleGroupedCard(
                 desktop: true,
-                radius: AppleRadii.macCard,
+                radius: 9,
                 dividerIndent: 40,
                 children: [
                   for (final item in options)
@@ -222,9 +239,13 @@ class _MacSearchSuggestions extends StatelessWidget {
                       child: Row(
                         children: [
                           Icon(
-                            m.recent.isEmpty
-                                ? AppleIcons.search
-                                : AppleIcons.clock,
+                            m.recent.isNotEmpty
+                                ? AppleIcons.clock
+                                : [
+                                    AppleIcons.search,
+                                    AppleIcons.stack,
+                                    AppleIcons.palette,
+                                  ][item.$1],
                             size: 15,
                             color: pal.secondaryLabel,
                           ),
@@ -238,12 +259,6 @@ class _MacSearchSuggestions extends StatelessWidget {
                           ),
                           const SizedBox(width: 8),
                           Text(modes[item.$1], style: t.subheadline),
-                          const SizedBox(width: 6),
-                          Icon(
-                            AppleIcons.chevronRight,
-                            size: 12,
-                            color: pal.tertiaryLabel,
-                          ),
                         ],
                       ),
                     ),
@@ -455,17 +470,15 @@ Future<void> confirmMacDownload(BuildContext context, AppModel m) async {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    mac.PushButton(
-                      controlSize: mac.ControlSize.large,
-                      secondary: true,
+                    MacActionButton(
+                      label: '取消',
                       onPressed: () => Navigator.pop(d),
-                      child: const Text('取消'),
                     ),
                     const SizedBox(width: 10),
-                    mac.PushButton(
-                      controlSize: mac.ControlSize.large,
+                    MacActionButton(
+                      primary: true,
+                      label: '下载 ${chosen.length} 个文件',
                       onPressed: submit,
-                      child: Text('下载 ${chosen.length} 个文件'),
                     ),
                   ],
                 ),
@@ -490,7 +503,7 @@ class MacDetailView extends StatelessWidget {
     if (m.catalog == null) {
       if (m.busy) {
         return Padding(
-          padding: const EdgeInsets.only(top: AppleSpacing.macToolbarInset),
+          padding: const EdgeInsets.only(top: AppleSpacing.macContentInset),
           child: AppleEmptyView(
             icon: AppleIcons.cloudDownload,
             title: '正在读取资源',
@@ -500,11 +513,10 @@ class MacDetailView extends StatelessWidget {
               children: [
                 const cu.CupertinoActivityIndicator(radius: 12),
                 const SizedBox(height: 14),
-                mac.PushButton(
-                  controlSize: mac.ControlSize.regular,
-                  secondary: true,
+                MacActionButton(
+                  emptyState: true,
+                  label: '取消',
                   onPressed: m.back,
-                  child: const Text('取消'),
                 ),
               ],
             ),
@@ -512,16 +524,17 @@ class MacDetailView extends StatelessWidget {
         );
       }
       return Padding(
-        padding: const EdgeInsets.only(top: AppleSpacing.macToolbarInset),
+        padding: const EdgeInsets.only(top: AppleSpacing.macContentInset),
         child: AppleEmptyView(
           icon: AppleIcons.cloudOff,
           title: '未能打开资源',
           caption: m.error.isEmpty ? '查询已取消' : m.error,
           desktop: true,
-          control: mac.PushButton(
-            controlSize: mac.ControlSize.regular,
+          control: MacActionButton(
+            emptyState: true,
+            symbol: 'arrow.clockwise',
+            label: '重试',
             onPressed: m.reload,
-            child: const Text('重试'),
           ),
         ),
       );
@@ -530,17 +543,17 @@ class MacDetailView extends StatelessWidget {
     final warnings = m.catalog!.warnings;
     if (m.rows.isEmpty) {
       return Padding(
-        padding: const EdgeInsets.only(top: AppleSpacing.macToolbarInset),
+        padding: const EdgeInsets.only(top: AppleSpacing.macContentInset),
         child: AppleEmptyView(
           icon: AppleIcons.archive,
           title: '没有可用的资源',
           caption: warnings.isEmpty ? '此项目暂未提供可下载的文件。' : warnings.join(' · '),
           desktop: true,
-          control: mac.PushButton(
-            controlSize: mac.ControlSize.regular,
-            secondary: true,
+          control: MacActionButton(
+            emptyState: true,
+            symbol: 'arrow.clockwise',
+            label: '重新获取',
             onPressed: m.reload,
-            child: const Text('重新获取'),
           ),
         ),
       );
@@ -560,19 +573,24 @@ class MacDetailView extends StatelessWidget {
           children: [
             Row(
               children: [
-                LiquidGlassCapsuleButton(
-                  label: all ? '清空' : '全选',
-                  height: 28,
-                  standalone: true,
-                  desktop: true,
-                  onPressed: () => m.selectAll(!all),
+                const SizedBox(width: 6),
+                mac.MacosCheckbox(
+                  value: m.selected.isEmpty
+                      ? false
+                      : all
+                      ? true
+                      : null,
+                  semanticLabel: '全选',
+                  onChanged: (_) => m.selectAll(!all),
+                ),
+                const SizedBox(width: 7),
+                GestureDetector(
+                  onTap: () => m.selectAll(!all),
+                  child: Text('全选', style: t.body),
                 ),
                 const Spacer(),
-                LiquidGlassCapsuleButton(
+                MacActionButton(
                   label: fold ? '全部折叠' : '全部展开',
-                  height: 28,
-                  standalone: true,
-                  desktop: true,
                   onPressed: m.foldAll,
                 ),
               ],
@@ -598,7 +616,7 @@ class MacDetailView extends StatelessWidget {
             Expanded(
               child: ListView.builder(
                 key: PageStorageKey(m.target?.id),
-                padding: const EdgeInsets.only(bottom: 72),
+                padding: const EdgeInsets.only(bottom: 8),
                 itemCount: visible.length,
                 itemBuilder: (c, idx) =>
                     _MacResourceRow(m: m, index: visible[idx], split: split),
@@ -607,71 +625,77 @@ class MacDetailView extends StatelessWidget {
           ],
         );
 
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(
-            18,
-            AppleSpacing.macToolbarInset,
-            18,
-            0,
-          ),
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: split
-                    ? Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(flex: 6, child: tree),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                            child: ColoredBox(
-                              color: pal.separator,
-                              child: const SizedBox(width: 0.7),
-                            ),
-                          ),
-                          Expanded(
-                            flex: 5,
-                            child: _MacInspector(m: m, index: m.current),
-                          ),
-                        ],
-                      )
-                    : tree,
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 14,
-                child: Align(
-                  alignment: Alignment.center,
-                  child: LiquidGlassCapsule(
-                    desktop: true,
-                    padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '已选 ${m.selected.length} / ${m.selectable} 项',
-                          style: t.subheadline.copyWith(color: pal.label),
-                        ),
-                        const SizedBox(width: 14),
-                        LiquidGlassCapsuleButton(
-                          label: '下载所选',
-                          icon: AppleIcons.download,
-                          height: 30,
-                          horizontalPadding: 14,
-                          tinted: true,
-                          desktop: true,
-                          onPressed: m.selected.isEmpty || m.busy
-                              ? null
-                              : () => confirmMacDownload(context, m),
-                        ),
-                      ],
+        return Column(
+          children: [
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    flex: 6,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        12,
+                        AppleSpacing.macContentInset,
+                        12,
+                        0,
+                      ),
+                      child: tree,
                     ),
                   ),
+                  if (split) ...[
+                    ColoredBox(
+                      color: pal.separator,
+                      child: const SizedBox(width: 1),
+                    ),
+                    Expanded(
+                      flex: 5,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          16,
+                          AppleSpacing.macContentInset,
+                          16,
+                          0,
+                        ),
+                        child: _MacInspector(m: m, index: m.current),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: pal.canvas,
+                border: Border(
+                  top: BorderSide(color: pal.separator, width: 0.5),
                 ),
               ),
-            ],
-          ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 9,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '已选 ${m.selected.length} / ${m.selectable} 项',
+                        style: t.subheadline,
+                      ),
+                    ),
+                    MacActionButton(
+                      primary: true,
+                      label: '下载所选',
+                      onPressed: m.selected.isEmpty || m.busy
+                          ? null
+                          : () => confirmMacDownload(context, m),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
@@ -775,7 +799,7 @@ class _MacResourceRow extends StatelessWidget {
               ClipRRect(
                 borderRadius: BorderRadius.circular(AppleRadii.macThumb),
                 child: SizedBox.square(
-                  dimension: 40,
+                  dimension: 34,
                   child: Cover(
                     thumb?.thumbnail ?? '',
                     icon: row.assets.any((a) => a.kind == 1)
@@ -851,7 +875,7 @@ class _MacInspector extends StatelessWidget {
     final version = m.catalog!.version;
 
     return ListView(
-      padding: const EdgeInsets.only(bottom: 76),
+      padding: const EdgeInsets.only(bottom: 12),
       children: [
         if (!hideTitle) ...[
           Text(row.name, style: t.title.copyWith(fontSize: 17)),
@@ -974,8 +998,17 @@ class MacDownloadsView extends ConsumerStatefulWidget {
 }
 
 class _MacDownloadsViewState extends ConsumerState<MacDownloadsView> {
-  int _filter = 0;
+  static const _filters = ['全部', '进行中', '已完成', '失败'];
+  late final _tabs = mac.MacosTabController(length: _filters.length)
+    ..addListener(() => setState(() {}));
+  int get _filter => _tabs.index;
   final Set<String> _expanded = {};
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -988,7 +1021,7 @@ class _MacDownloadsViewState extends ConsumerState<MacDownloadsView> {
       return Padding(
         padding: const EdgeInsets.fromLTRB(
           18,
-          AppleSpacing.macToolbarInset,
+          AppleSpacing.macContentInset,
           18,
           18,
         ),
@@ -1007,16 +1040,17 @@ class _MacDownloadsViewState extends ConsumerState<MacDownloadsView> {
     }
     if (all.isEmpty) {
       return Padding(
-        padding: const EdgeInsets.only(top: AppleSpacing.macToolbarInset),
+        padding: const EdgeInsets.only(top: AppleSpacing.macContentInset),
         child: AppleEmptyView(
           icon: AppleIcons.downloads,
           title: '还没有下载任务',
           caption: '在资源详情中勾选需要的文件，即可批量下载。',
           desktop: true,
-          control: mac.PushButton(
-            controlSize: mac.ControlSize.regular,
+          control: MacActionButton(
+            emptyState: true,
+            symbol: 'magnifyingglass',
+            label: '浏览资源',
             onPressed: () => m.navigate(0),
-            child: const Text('浏览资源'),
           ),
         ),
       );
@@ -1037,8 +1071,6 @@ class _MacDownloadsViewState extends ConsumerState<MacDownloadsView> {
         .toList();
     final paused = groups[1].length > active.length;
     final speed = active.fold<int>(0, (n, item) => n + item.speed);
-    const titles = ['全部', '进行中', '已完成', '失败'];
-
     final hasBatchActions =
         active.isNotEmpty ||
         paused ||
@@ -1048,7 +1080,7 @@ class _MacDownloadsViewState extends ConsumerState<MacDownloadsView> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         18,
-        AppleSpacing.macToolbarInset,
+        AppleSpacing.macContentInset,
         18,
         14,
       ),
@@ -1061,15 +1093,18 @@ class _MacDownloadsViewState extends ConsumerState<MacDownloadsView> {
             spacing: 12,
             runSpacing: 8,
             children: [
-              ScopePicker(titles, _filter, (i) => setState(() => _filter = i)),
+              DefaultTextStyle(
+                style: t.body,
+                child: mac.MacosSegmentedControl(
+                  controller: _tabs,
+                  tabs: [
+                    for (final label in _filters) mac.MacosTab(label: label),
+                  ],
+                ),
+              ),
               if (hasBatchActions)
-                LiquidGlassCapsule(
-                  desktop: true,
-                  shadow: false,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 2,
-                  ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -1575,7 +1610,7 @@ class MacSettingsView extends ConsumerWidget {
     final settings = controller.value;
     final pal = ApplePalette.of(context, desktop: true);
     final t = AppleTypography.of(context, desktop: true);
-    const themeKeys = ['system', 'light', 'dark'];
+    const themes = {'system': '跟随系统', 'light': '浅色', 'dark': '深色'};
 
     Widget section(String header, List<Widget> rows) => Padding(
       padding: const EdgeInsets.only(bottom: 20),
@@ -1634,9 +1669,10 @@ class MacSettingsView extends ConsumerWidget {
     ) => Container(
       decoration: BoxDecoration(
         color: pal.fillSecondary,
-        borderRadius: BorderRadius.circular(AppleRadii.capsule),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: pal.separator, width: 0.5),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 2),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -1675,7 +1711,7 @@ class MacSettingsView extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(
             18,
-            AppleSpacing.macToolbarInset,
+            AppleSpacing.macContentInset,
             18,
             28,
           ),
@@ -1683,13 +1719,19 @@ class MacSettingsView extends ConsumerWidget {
             section('外观', [
               row(
                 '应用主题',
-                SizedBox(
-                  width: 196,
-                  child: ScopePicker(
-                    const ['系统', '浅色', '深色'],
-                    themeKeys.indexOf(settings.theme).clamp(0, 2),
-                    (i) => controller.setTheme(themeKeys[i]),
-                  ),
+                mac.MacosPopupButton<String>(
+                  value: settings.theme,
+                  style: t.body,
+                  items: [
+                    for (final theme in themes.entries)
+                      mac.MacosPopupMenuItem(
+                        value: theme.key,
+                        child: Text(theme.value),
+                      ),
+                  ],
+                  onChanged: (theme) {
+                    if (theme != null) controller.setTheme(theme);
+                  },
                 ),
               ),
             ]),
@@ -1699,18 +1741,14 @@ class MacSettingsView extends ConsumerWidget {
                 Wrap(
                   spacing: 8,
                   children: [
-                    mac.PushButton(
-                      controlSize: mac.ControlSize.regular,
-                      secondary: true,
+                    MacActionButton(
+                      label: '选择目录',
                       onPressed: controller.chooseDirectory,
-                      child: const Text('选择目录'),
                     ),
                     if (settings.tree.isNotEmpty)
-                      mac.PushButton(
-                        controlSize: mac.ControlSize.regular,
-                        secondary: true,
+                      MacActionButton(
+                        label: '恢复默认',
                         onPressed: controller.clearTree,
-                        child: const Text('恢复默认'),
                       ),
                   ],
                 ),
@@ -1752,9 +1790,8 @@ class MacSettingsView extends ConsumerWidget {
             section('存储', [
               row(
                 '预览缓存',
-                mac.PushButton(
-                  controlSize: mac.ControlSize.regular,
-                  secondary: true,
+                MacActionButton(
+                  label: '清理缓存',
                   onPressed: () async {
                     if (await showAppleConfirmDialog(
                       context,
@@ -1767,7 +1804,6 @@ class MacSettingsView extends ConsumerWidget {
                       await controller.refreshCacheSize(clear: true);
                     }
                   },
-                  child: const Text('清理缓存'),
                 ),
                 note: controller.cacheSize,
               ),

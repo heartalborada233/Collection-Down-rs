@@ -20,6 +20,24 @@ Flutter 负责视图和交互，Rust 负责收藏集与装扮查询、下载、�
 
 ## 从源码构建
 
+### macOS
+
+在装有 Xcode 26 或更高版本、CocoaPods、Flutter 和 Rust 的 Mac 上，从仓库根目录运行：
+
+```bash
+(cd app && flutter pub get --enforce-lockfile)
+bash scripts/build-macos.sh
+open "app/build/macos/Build/Products/Release/Collection Down.app"
+```
+
+脚本先生成双架构 Rust 静态库，再构建应用，逐一检查 arm64 和 x86_64 的桥接符号后才输出 ZIP。Dart 在运行时查找这些函数；不要在 Xcode 工程中覆盖 Debug 和 Release 配置中的 `DEAD_CODE_STRIPPING = NO`，否则可能打包成功但启动时找不到 `frb_get_rust_content_hash`。
+
+应用名称由 `macos/Runner/Configs/AppInfo.xcconfig` 的 `PRODUCT_NAME` 统一指定。使用 Icon Composer 编辑 [AppIcon.icon](macos/Runner/AppIcon.icon) 中的卡片和箭头图层。Xcode 会一并生成旧版 macOS 使用的图标。
+
+原生 Mac 窗口使用系统侧边栏、统一工具栏和搜索框。Windows 的 `--ui=macos` 只预览 Flutter 布局，不会加载 AppKit。修改窗口后，除 `flutter test --no-pub test/macos_window_test.dart` 外，也要用打包后的应用检查侧栏收放、搜索、返回、空下载页的“浏览资源”和外观切换。
+
+### Windows 和 Android
+
 在仓库根目录打开 PowerShell。当前验证环境为 Flutter 3.50.1、Dart 3.14、Rust 1.99.1、JDK 21。Windows 需安装 Visual Studio 的“使用 C++ 的桌面开发”工作负载与 Windows SDK。Android 需安装 Android SDK、NDK 27.3.13750724 和 CMake，测试所用的 Android SDK CMake 版本为 3.22.1。用 `flutter doctor -v` 检查本地 SDK 路径和编译器。
 
 ```powershell
@@ -37,6 +55,7 @@ Windows ZIP 未做代码签名。Android 默认使用本机的调试密钥，适
 
 ## 使用与交互
 
+- macOS 在侧边栏切换搜索方式，按 `⌘F` 聚焦搜索框，输入后按回车。用 `⌘[` 从详情返回，`⌘R` 刷新或停止加载，`⌘J` 查看下载，`⌘,` 打开设置，`⌥⌘S` 收放侧边栏。详情页底部显示选择计数和下载按钮。
 - Windows 使用 Flutter 和 Fluent UI。标题栏中的菜单按钮或 `Alt+M` 可以收放导航栏。最小化保留任务栏按钮和正在运行的任务。关闭时如有活动下载或无法保存的设置，选择“返回”可继续使用，选择“退出”才会关闭进程。
 - 设置自动保存，主题随选择立即切换。Android、iOS、macOS 和 Linux 的开关、目录选择和数字步进器在修改时写入配置。Windows 的数字输入在停输 400 毫秒、失去焦点或按 `Ctrl+S` 后尝试保存。校验失败会保留输入并显示范围，写入失败可重试。
 - `Ctrl+L`、`Ctrl+J`、`Ctrl+,` 分别打开搜索、下载和设置，`F5` 刷新搜索或详情。详情页按 `Shift+F10` 打开资源菜单，`Ctrl+A` 全选，`Ctrl+D` 核对下载。视频预览支持空格暂停或播放、左右方向键跳转、`M` 静音。

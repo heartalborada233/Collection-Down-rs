@@ -32,7 +32,7 @@ abstract final class AppleRadii {
 
 abstract final class AppleSpacing {
   static const double macToolbarHeight = 54;
-  static const double macToolbarInset = 64;
+  static const double macContentInset = 10;
   static const double macSidebarExpanded = 220;
   static const double macSidebarCollapsed = 60;
   static const double macSidebarMargin = 10;

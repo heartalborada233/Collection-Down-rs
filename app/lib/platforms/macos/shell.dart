@@ -1,4 +1,4 @@
-import 'dart:io';
+import 'dart:async';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:cupertino_ui/cupertino_ui.dart' as cu;
@@ -24,10 +24,13 @@ import '../apple/glass.dart';
 import '../apple/icons.dart';
 import '../apple/motion.dart';
 import '../apple/tokens.dart';
+import 'native_window.dart';
 import 'views.dart';
 
 class MacShell extends ConsumerStatefulWidget {
-  const MacShell({super.key});
+  const MacShell({super.key, this.nativeWindow = false});
+
+  final bool nativeWindow;
 
   @override
   ConsumerState<MacShell> createState() => _MacShellState();
@@ -108,6 +111,7 @@ class _MacShellState extends ConsumerState<MacShell> {
             ),
           ),
           child: _MacWorkspace(
+            nativeWindow: widget.nativeWindow,
             collapsed: _collapsed,
             onToggleSidebar: () => setState(() => _collapsed = !_collapsed),
           ),
@@ -118,108 +122,145 @@ class _MacShellState extends ConsumerState<MacShell> {
 }
 
 class _MacWorkspace extends ConsumerWidget {
-  const _MacWorkspace({required this.collapsed, required this.onToggleSidebar});
+  const _MacWorkspace({
+    required this.nativeWindow,
+    required this.collapsed,
+    required this.onToggleSidebar,
+  });
 
+  final bool nativeWindow;
   final bool collapsed;
   final VoidCallback onToggleSidebar;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final m = ref.watch(appProvider);
-    final active = ref.watch(activeProvider);
     final p = ApplePalette.of(context, desktop: true);
-    final t = AppleTypography.of(context, desktop: true);
     final detail = m.tab == 0 && m.detail;
-    final width = MediaQuery.sizeOf(context).width;
-    final narrow = collapsed || width < 780;
 
     SingleActivator cmd(LogicalKeyboardKey key, {bool alt = false}) =>
         SingleActivator(key, meta: true, alt: alt);
 
+    void focusSearch() {
+      if (nativeWindow) {
+        unawaited(NativeMacWindow.channel.invokeMethod<void>('focusSearch'));
+        return;
+      }
+      m.navigate(0);
+      if (m.detail) m.back();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) m.focus.requestFocus();
+      });
+    }
+
     return CallbackShortcuts(
       bindings: {
-        cmd(LogicalKeyboardKey.keyL): () {
-          m.navigate(0);
-          if (m.detail) m.back();
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted) m.focus.requestFocus();
-          });
-        },
+        cmd(LogicalKeyboardKey.keyL): focusSearch,
+        cmd(LogicalKeyboardKey.keyF): focusSearch,
         cmd(LogicalKeyboardKey.keyJ): () => m.navigate(1),
         cmd(LogicalKeyboardKey.comma): () => m.navigate(2),
-        cmd(LogicalKeyboardKey.keyS, alt: true): onToggleSidebar,
+        cmd(LogicalKeyboardKey.keyS, alt: true): nativeWindow
+            ? () => NativeMacWindow.channel.invokeMethod<void>('toggleSidebar')
+            : onToggleSidebar,
         if (!detail && m.tab == 0 && !m.focus.hasFocus)
           cmd(LogicalKeyboardKey.keyV): ref.read(shareProvider).paste,
         if (detail && m.selected.isNotEmpty && !m.busy)
           cmd(LogicalKeyboardKey.keyD): () => confirmMacDownload(context, m),
         if (detail) cmd(LogicalKeyboardKey.keyA): () => m.selectAll(true),
-        cmd(LogicalKeyboardKey.keyR): m.reload,
+        if (m.tab == 0)
+          cmd(LogicalKeyboardKey.keyR): m.busy ? m.cancel : m.reload,
       },
       child: Focus(
         autofocus: true,
         child: Material(
           type: MaterialType.transparency,
-          child: ColoredBox(
-            color: p.canvas,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppleSpacing.macSidebarMargin,
-                    AppleSpacing.macSidebarMargin,
-                    0,
-                    AppleSpacing.macSidebarMargin,
+          child: nativeWindow
+              ? NativeMacWindow(
+                  child: ColoredBox(
+                    color: m.tab == 2 ? p.canvas : p.surface,
+                    child: FeatureBody(m),
                   ),
-                  child: AnimatedContainer(
-                    duration: MediaQuery.disableAnimationsOf(context)
-                        ? Duration.zero
-                        : const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    width: narrow
-                        ? AppleSpacing.macSidebarCollapsed
-                        : AppleSpacing.macSidebarExpanded,
-                    child: _MacFloatingSidebar(
-                      narrow: narrow,
-                      selectedTab: m.tab,
-                      activeDownloads: active,
-                      onToggle: onToggleSidebar,
-                      onSelect: m.navigate,
+                )
+              : _preview(context, ref, m, p, detail),
+        ),
+      ),
+    );
+  }
+
+  // Windows can also launch the macOS UI preview without an AppKit host.
+  Widget _preview(
+    BuildContext context,
+    WidgetRef ref,
+    AppModel m,
+    ApplePalette p,
+    bool detail,
+  ) {
+    final active = ref.watch(activeProvider);
+    final t = AppleTypography.of(context, desktop: true);
+    final narrow = collapsed || MediaQuery.sizeOf(context).width < 780;
+    return ColoredBox(
+      color: p.canvas,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppleSpacing.macSidebarMargin,
+              AppleSpacing.macSidebarMargin,
+              0,
+              AppleSpacing.macSidebarMargin,
+            ),
+            child: AnimatedContainer(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              width: narrow
+                  ? AppleSpacing.macSidebarCollapsed
+                  : AppleSpacing.macSidebarExpanded,
+              child: _MacFloatingSidebar(
+                narrow: narrow,
+                selectedTab: m.tab,
+                activeDownloads: active,
+                onToggle: onToggleSidebar,
+                onSelect: m.navigate,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ApplePageEntrance(
+                  key: ValueKey((m.tab, detail)),
+                  detail: detail,
+                  desktop: true,
+                  child: Padding(
+                    padding: const EdgeInsets.only(
+                      top: AppleSpacing.macToolbarHeight,
                     ),
+                    child: FeatureBody(m),
                   ),
                 ),
-                Expanded(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      ApplePageEntrance(
-                        key: ValueKey((m.tab, detail)),
-                        detail: detail,
-                        desktop: true,
-                        child: FeatureBody(m),
-                      ),
-                      Positioned(
-                        top: 0,
-                        left: 0,
-                        right: 0,
-                        child: _MacFloatingToolbar(
-                          title: m.title,
-                          tab: m.tab,
-                          detail: detail,
-                          onBack: m.back,
-                          onQr: ref.read(shareProvider).choose,
-                          onRefresh: m.reload,
-                          palette: p,
-                          type: t,
-                        ),
-                      ),
-                    ],
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: _MacFloatingToolbar(
+                    title: m.title,
+                    tab: m.tab,
+                    detail: detail,
+                    onBack: m.back,
+                    onQr: ref.read(shareProvider).choose,
+                    onRefresh: m.reload,
+                    palette: p,
+                    type: t,
                   ),
                 ),
               ],
             ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -244,7 +285,6 @@ class _MacFloatingSidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = ApplePalette.of(context, desktop: true);
     final t = AppleTypography.of(context, desktop: true);
-    final trafficClearance = Platform.isMacOS ? 28.0 : 8.0;
 
     return LiquidGlassSurface(
       radius: AppleRadii.macSidebar,
@@ -258,7 +298,7 @@ class _MacFloatingSidebar extends StatelessWidget {
           return Padding(
             padding: EdgeInsets.fromLTRB(
               isCompact ? 8 : 10,
-              trafficClearance,
+              8,
               isCompact ? 8 : 10,
               10,
             ),

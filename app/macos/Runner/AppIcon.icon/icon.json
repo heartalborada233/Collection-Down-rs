@@ -1,0 +1,84 @@
+{
+  "fill": {
+    "automatic-gradient": "extended-srgb:0.959,0.973,1.000,1.000"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "Download.svg",
+          "name": "Download",
+          "glass": true
+        }
+      ],
+      "name": "Download",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.24
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "layers": [
+        {
+          "image-name": "Cobalt.svg",
+          "name": "Cobalt",
+          "glass": true
+        }
+      ],
+      "name": "Cobalt",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.54
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "layers": [
+        {
+          "image-name": "Sky.svg",
+          "name": "Sky",
+          "glass": true
+        }
+      ],
+      "name": "Sky",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.54
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "layers": [
+        {
+          "image-name": "Aqua.svg",
+          "name": "Aqua",
+          "glass": true
+        }
+      ],
+      "name": "Aqua",
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.44
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

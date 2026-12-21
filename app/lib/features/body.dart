@@ -39,7 +39,7 @@ class FeatureBody extends StatelessWidget {
     }
     if (isMac || isIos) {
       final noticeTop = isMac
-          ? AppleSpacing.macToolbarInset
+          ? AppleSpacing.macContentInset
           : IosChromeMetrics.of(c).topInset + 6;
       return Stack(
         fit: StackFit.expand,

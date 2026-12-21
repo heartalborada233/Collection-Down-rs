@@ -442,7 +442,9 @@ class _CollectionAppState extends ConsumerState<CollectionApp> {
               }
             : null,
         home: switch (target) {
-          TargetPlatform.macOS => const MacShell(),
+          TargetPlatform.macOS => MacShell(
+            nativeWindow: widget.system && Platform.isMacOS,
+          ),
           TargetPlatform.iOS => const AppleMobileShell(),
           TargetPlatform.linux => const BreezeShell(),
           _ => const AndroidShell(),
