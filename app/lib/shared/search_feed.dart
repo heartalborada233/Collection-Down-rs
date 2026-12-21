@@ -157,7 +157,7 @@ class _SearchFeedState extends State<SearchFeed> {
             ? ScrollViewKeyboardDismissBehavior.manual
             : ScrollViewKeyboardDismissBehavior.onDrag,
         slivers: [
-          if (isIos && !widget.withQuery)
+          if (isIos && !widget.withQuery && m.searched && !m.byId)
             cu.CupertinoSliverRefreshControl(onRefresh: m.reload),
           ...widget.slivers,
           if (m.searched && m.hits.isNotEmpty && !m.byId && m.error.isEmpty)
@@ -203,7 +203,7 @@ class _SearchFeedState extends State<SearchFeed> {
                 ? LiquidGlassIconButton(
                     icon: AppleIcons.chevronUp,
                     tooltip: '回到顶部',
-                    size: isMac ? 34 : 40,
+                    size: isMac ? 34 : 44,
                     iconSize: isMac ? 16 : 19,
                     standalone: true,
                     desktop: isMac,

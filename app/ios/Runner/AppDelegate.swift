@@ -11,6 +11,16 @@ import UIKit
   }
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
-    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    let registry = engineBridge.pluginRegistry
+    GeneratedPluginRegistrant.register(with: registry)
+    if let registrar = registry.registrar(forPlugin: "PreviewPlayer") {
+      registrar.register(
+        PreviewPlayerFactory(registrar: registrar), withId: PreviewPlayerFactory.viewType)
+    }
+    if let registrar = registry.registrar(forPlugin: "CollectionChrome") {
+      registrar.register(
+        CollectionChromeFactory(messenger: registrar.messenger()),
+        withId: CollectionChromeFactory.viewType)
+    }
   }
 }

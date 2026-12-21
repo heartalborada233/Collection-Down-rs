@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsRole;
+
 import 'package:cupertino_ui/cupertino_ui.dart' as cu;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -13,10 +15,7 @@ import 'tokens.dart';
 bool _isMac(BuildContext context) =>
     Theme.of(context).platform == TargetPlatform.macOS;
 
-Widget _wrapThemes(
-  BuildContext originContext,
-  Widget child,
-) {
+Widget _wrapThemes(BuildContext originContext, Widget child) {
   final cuTheme = cu.CupertinoTheme.of(originContext);
   final macTheme = mac.MacosTheme.maybeOf(originContext);
   Widget wrapped = cu.CupertinoTheme(data: cuTheme, child: child);
@@ -382,60 +381,76 @@ Future<T?> showAppleSheet<T>(
     barrierColor: const Color(0x52000000),
     builder: (d) {
       final p = ApplePalette.of(context, desktop: false);
-      final bottomInset = MediaQuery.viewInsetsOf(d).bottom;
-      return _wrapThemes(
-        context,
-        Padding(
-          padding: EdgeInsets.only(bottom: bottomInset),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(d).height * 0.88,
-            ),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: p.canvas,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(AppleRadii.iosSheet),
-                ),
-                border: Border(
-                  top: BorderSide(color: p.glassHairline, width: 0.6),
-                ),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x28000000),
-                    blurRadius: 28,
-                    offset: Offset(0, -6),
-                  ),
-                ],
+      final mq = MediaQuery.of(d);
+      final regular = mq.size.width >= 700 && mq.size.height >= 500;
+      const radius = Radius.circular(AppleRadii.iosSheet);
+      final corners = regular
+          ? const BorderRadius.all(radius)
+          : const BorderRadius.vertical(top: radius);
+      final sheet = ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: regular ? 540 : double.infinity,
+          maxHeight: mq.size.height * .88,
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: p.canvas,
+            borderRadius: corners,
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x28000000),
+                blurRadius: 28,
+                offset: Offset(0, 6),
               ),
-              child: ClipRRect(
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(AppleRadii.iosSheet),
-                ),
-                child: SafeArea(
-                  top: false,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const SizedBox(height: 8),
-                      Container(
-                        width: 36,
-                        height: 5,
-                        decoration: BoxDecoration(
-                          color: p.tertiaryLabel.withValues(alpha: 0.45),
-                          borderRadius: BorderRadius.circular(
-                            AppleRadii.capsule,
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: corners,
+            child: SafeArea(
+              top: false,
+              bottom: !regular,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (regular)
+                    const SizedBox(height: 10)
+                  else
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onVerticalDragEnd: (event) {
+                        if ((event.primaryVelocity ?? 0) > 150) {
+                          Navigator.maybePop(d);
+                        }
+                      },
+                      child: SizedBox(
+                        height: 20,
+                        width: double.infinity,
+                        child: Center(
+                          child: Container(
+                            width: 36,
+                            height: 5,
+                            decoration: BoxDecoration(
+                              color: p.tertiaryLabel.withValues(alpha: .45),
+                              borderRadius: BorderRadius.circular(
+                                AppleRadii.capsule,
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                      const SizedBox(height: 6),
-                      Flexible(child: builder(d)),
-                    ],
-                  ),
-                ),
+                    ),
+                  Flexible(child: builder(d)),
+                ],
               ),
             ),
           ),
+        ),
+      );
+      return _wrapThemes(
+        context,
+        Padding(
+          padding: EdgeInsets.only(bottom: mq.viewInsets.bottom),
+          child: regular ? Center(child: sheet) : sheet,
         ),
       );
     },
@@ -590,7 +605,7 @@ class AppleNotice extends StatelessWidget {
 enum AppleProgressState { active, paused, error }
 
 /// Capsule-shaped 4pt progress track used across Apple download and search views.
-class AppleProgressBar extends StatefulWidget {
+class AppleProgressBar extends StatelessWidget {
   const AppleProgressBar({
     super.key,
     required this.value,
@@ -605,105 +620,74 @@ class AppleProgressBar extends StatefulWidget {
   final double height;
 
   @override
-  State<AppleProgressBar> createState() => _AppleProgressBarState();
-}
-
-class _AppleProgressBarState extends State<AppleProgressBar>
-    with SingleTickerProviderStateMixin {
-  AnimationController? _controller;
-
-  void _syncAnimation() {
-    if (widget.value == null) {
-      _controller ??= AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 1150),
-      )..repeat();
-    } else {
-      _controller?.dispose();
-      _controller = null;
-    }
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _syncAnimation();
-  }
-
-  @override
-  void didUpdateWidget(AppleProgressBar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if ((oldWidget.value == null) != (widget.value == null)) {
-      _syncAnimation();
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller?.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
     final p = ApplePalette.of(context);
     final fill =
-        widget.color ??
-        switch (widget.state) {
+        color ??
+        switch (state) {
           AppleProgressState.active => p.accent,
           AppleProgressState.paused => p.warning,
           AppleProgressState.error => p.destructive,
         };
     final radius = BorderRadius.circular(AppleRadii.capsule);
-    final dur = AppleMotion.duration(context, AppleMotion.standard);
-    return ClipRRect(
-      borderRadius: radius,
-      child: Container(
-        height: widget.height,
-        color: p.fillSecondary,
-        child: widget.value != null
-            ? TweenAnimationBuilder<double>(
-                tween: Tween<double>(end: widget.value!.clamp(0.0, 1.0)),
-                duration: dur,
-                curve: AppleMotion.curve,
-                builder: (_, fraction, _) => Align(
-                  alignment: Alignment.centerLeft,
-                  child: FractionallySizedBox(
-                    widthFactor: fraction,
-                    child: AnimatedContainer(
-                      duration: dur,
-                      curve: AppleMotion.curve,
-                      height: widget.height,
-                      width: double.infinity,
-                      decoration: BoxDecoration(
-                        color: fill,
-                        borderRadius: radius,
-                      ),
-                    ),
-                  ),
-                ),
-              )
-            : MediaQuery.disableAnimationsOf(context)
-            ? ColoredBox(color: fill.withValues(alpha: 0.6))
-            : AnimatedBuilder(
-                animation: _controller!,
-                builder: (_, _) {
-                  final pos = Curves.easeInOutCubic.transform(
-                    _controller!.value,
-                  );
-                  return FractionallySizedBox(
-                    alignment: Alignment(-1.0 + pos * 2.0, 0.0),
-                    widthFactor: 0.34,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: fill,
-                        borderRadius: radius,
-                      ),
-                      child: SizedBox(height: widget.height),
-                    ),
-                  );
-                },
-              ),
+    final segment = DecoratedBox(
+      decoration: BoxDecoration(color: fill, borderRadius: radius),
+    );
+    final fraction = value?.clamp(0.0, 1.0);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final Widget indicator;
+    if (fraction != null) {
+      indicator = TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: fraction),
+        duration: AppleMotion.duration(context, AppleMotion.standard),
+        curve: AppleMotion.curve,
+        child: segment,
+        builder: (_, progress, child) => FractionallySizedBox(
+          widthFactor: progress,
+          alignment: AlignmentDirectional.centerStart,
+          child: child,
+        ),
+      );
+    } else if (reduce || state != AppleProgressState.active) {
+      // Unknown progress must not look complete, even without motion.
+      indicator = FractionallySizedBox(widthFactor: 1 / 3, child: segment);
+    } else {
+      final direction = Directionality.of(context) == TextDirection.ltr
+          ? 1.0
+          : -1.0;
+      // The segment is one third of the track. Translate it from just before
+      // the leading edge to just beyond the trailing edge; only wrap offscreen.
+      indicator = FractionallySizedBox(
+        alignment: AlignmentDirectional.centerStart,
+        widthFactor: 1 / 3,
+        child: RepeatingAnimationBuilder<double>(
+          duration: const Duration(milliseconds: 1300),
+          animatable: Tween(begin: -direction, end: 3 * direction),
+          child: segment,
+          builder: (_, dx, child) =>
+              FractionalTranslation(translation: Offset(dx, 0), child: child),
+        ),
+      );
+    }
+    return Semantics(
+      role: fraction == null
+          ? SemanticsRole.loadingSpinner
+          : SemanticsRole.progressBar,
+      label: switch (state) {
+        AppleProgressState.paused => '已暂停',
+        AppleProgressState.error => '加载失败',
+        AppleProgressState.active => fraction == null ? '正在加载' : '进度',
+      },
+      minValue: fraction == null ? null : '0',
+      maxValue: fraction == null ? null : '100',
+      value: fraction == null ? null : '${(fraction * 100).floor()}',
+      child: ClipRRect(
+        borderRadius: radius,
+        child: SizedBox(
+          height: height,
+          width: double.infinity,
+          child: ColoredBox(color: p.fillSecondary, child: indicator),
+        ),
       ),
     );
   }

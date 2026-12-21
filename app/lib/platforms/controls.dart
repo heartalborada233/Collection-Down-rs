@@ -6,6 +6,7 @@ import '../core/model.dart';
 import 'apple/glass.dart';
 import 'apple/icons.dart';
 import 'apple/tokens.dart';
+import 'ios/native_chrome.dart';
 import 'linux/theme.dart';
 
 bool applePhone(BuildContext c) => Theme.of(c).platform == TargetPlatform.iOS;
@@ -21,7 +22,7 @@ class ScopePicker extends StatelessWidget {
   final ValueChanged<int> select;
   @override
   Widget build(BuildContext c) {
-    final phone = applePhone(c);
+    if (applePhone(c)) return IosSegments(labels, index, select);
     if (!breeze(c)) {
       final control = cu.CupertinoSlidingSegmentedControl<int>(
         groupValue: index,
@@ -31,26 +32,21 @@ class ScopePicker extends StatelessWidget {
         children: {
           for (int i = 0; i < labels.length; i++)
             i: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: phone ? 4 : 10,
-                vertical: phone ? 2 : 1,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
               child: Text(
                 labels[i],
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontFamilyFallback: appleFontFallback,
-                  fontSize: phone ? 13 : 12,
+                  fontSize: 12,
                   fontWeight: i == index ? FontWeight.w600 : FontWeight.w400,
                 ),
               ),
             ),
         },
       );
-      return phone
-          ? control
-          : Align(alignment: Alignment.centerLeft, child: control);
+      return Align(alignment: Alignment.centerLeft, child: control);
     }
     final pal = BreezePalette.of(c);
     return SingleChildScrollView(
@@ -143,13 +139,22 @@ class _BreezeSegmentState extends State<_BreezeSegment> {
 }
 
 class SearchControls extends StatelessWidget {
-  const SearchControls(this.m, {super.key});
+  const SearchControls(this.m, {super.key, this.showKeyboardDismiss = false});
+  final bool showKeyboardDismiss;
   final AppModel m;
   @override
   Widget build(BuildContext c) {
     final phone = applePhone(c);
     final isMac = appleDesktop(c);
-    final hint = hints[m.mode];
+    // VoiceOver and Dynamic Type users should get a complete prompt, not
+    // the first few characters of a long placeholder in a compact window.
+    final compactPrompt =
+        phone &&
+        MediaQuery.sizeOf(c).width < 500 &&
+        MediaQuery.textScalerOf(c).scale(17) > 21;
+    final hint = compactPrompt
+        ? const ['关键词', '收藏集 ID', '装扮 ID', '名称或 ID'][m.mode]
+        : hints[m.mode];
     final run = m.busy ? m.cancel : () => m.run(refresh: m.csv);
     final button = m.busy
         ? '取消'
@@ -157,14 +162,34 @@ class SearchControls extends StatelessWidget {
         ? '刷新'
         : '搜索';
     void submit(String _) => run();
+
+    TextInputType iosKeyboard() {
+      if (!m.byId) return TextInputType.text;
+      // The iPad number pad can be a modal popover that swallows the first
+      // tap on Search. Ask UIKit for the numbers/punctuation layout with a
+      // Search key instead. Use the display so Split View keeps that layout.
+      // This only affects the keyboard, not the digits-only ID validation.
+      final display = View.of(c).display;
+      return display.size.shortestSide / display.devicePixelRatio >= 600
+          ? const TextInputType.numberWithOptions(signed: true)
+          : TextInputType.number;
+    }
+
     final field = phone
-        ? cu.CupertinoSearchTextField(
-            controller: m.query,
-            focusNode: m.focus,
-            placeholder: hint,
-            onChanged: m.changed,
-            onSubmitted: submit,
-            keyboardType: m.byId ? TextInputType.number : TextInputType.text,
+        ? ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: cu.CupertinoSearchTextField(
+              controller: m.query,
+              focusNode: m.focus,
+              placeholder: hint,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+              prefixInsets: const EdgeInsetsDirectional.fromSTEB(14, 10, 0, 10),
+              suffixInsets: const EdgeInsetsDirectional.fromSTEB(0, 10, 12, 10),
+              borderRadius: BorderRadius.circular(AppleRadii.capsule),
+              onChanged: m.changed,
+              onSubmitted: submit,
+              keyboardType: iosKeyboard(),
+            ),
           )
         : isMac
         ? mac.MacosTextField(
@@ -229,22 +254,24 @@ class SearchControls extends StatelessWidget {
     final picker = ScopePicker(
       const ['关键词', '收藏集 ID', '装扮 ID', 'CSV'],
       m.mode,
-      (i) => m.changeMode(i),
+      (i) => m.changeMode(i, focusInput: !phone),
     );
     final input = Row(
       children: [
         Expanded(child: field),
         const SizedBox(width: 8),
         if (phone)
-          LiquidGlassCapsuleButton(
-            label: button,
-            height: 36,
-            horizontalPadding: 14,
-            fontSize: 14,
-            tinted: !m.busy,
-            standalone: m.busy,
-            desktop: false,
-            onPressed: run,
+          Semantics(
+            identifier: 'ios.search.submit',
+            child: LiquidGlassCapsuleButton(
+              label: button,
+              height: 44,
+              horizontalPadding: 18,
+              fontSize: 16,
+              tinted: !m.busy,
+              desktop: false,
+              onPressed: run,
+            ),
           )
         else if (isMac)
           LiquidGlassCapsuleButton(
@@ -259,10 +286,30 @@ class SearchControls extends StatelessWidget {
           )
         else
           FilledButton(onPressed: run, child: Text(button)),
+        if (showKeyboardDismiss)
+          LiquidGlassIconButton(
+            icon: cu.CupertinoIcons.keyboard_chevron_compact_down,
+            size: 44,
+            iconSize: 20,
+            tooltip: '收起键盘',
+            desktop: false,
+            onPressed: m.focus.unfocus,
+          ),
       ],
     );
     return LayoutBuilder(
       builder: (context, box) {
+        if (phone &&
+            box.maxWidth >= 610 &&
+            MediaQuery.sizeOf(context).height < 500) {
+          return Row(
+            children: [
+              Expanded(child: input),
+              const SizedBox(width: 14),
+              Expanded(child: picker),
+            ],
+          );
+        }
         if (isMac && box.maxWidth > 740) {
           return Row(
             children: [
@@ -274,7 +321,11 @@ class SearchControls extends StatelessWidget {
         }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [input, const SizedBox(height: 8), picker],
+          children: [
+            input,
+            SizedBox(height: phone ? 14 : 8),
+            picker,
+          ],
         );
       },
     );

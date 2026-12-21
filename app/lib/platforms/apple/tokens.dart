@@ -37,12 +37,13 @@ abstract final class AppleSpacing {
   static const double macSidebarCollapsed = 60;
   static const double macSidebarMargin = 10;
 
-  static const double iosNavRowHeight = 48;
-  static const double iosLargeTitleHeight = 44;
+  static const double iosNavRowHeight = 54;
+  static const double iosLargeTitleHeight = 68;
   static const double iosTabBarHeight = 62;
   static const double iosTabBarBottomGap = 10;
   static const double iosTabBarHorizontalMargin = 20;
-  static const double iosTabBarClearance = 96;
+  static const double iosTabBarClearance =
+      iosTabBarHeight + iosTabBarBottomGap + 8;
   static const double ipadSidebarWidth = 232;
   static const double ipadResultsWidth = 280;
 }
@@ -121,7 +122,8 @@ class ApplePalette {
         highContrast: hc,
         desktop: isDesktop,
         accent: accent,
-        accentFill: accent,
+        // White text and checks need a darker fill than a standalone blue icon.
+        accentFill: hc && !isDesktop ? const Color(0xFF005BC5) : accent,
         destructive: hc ? const Color(0xFFFF6961) : const Color(0xFFFF453A),
         success: hc ? const Color(0xFF30DB5B) : const Color(0xFF30D158),
         warning: hc ? const Color(0xFFFFB340) : const Color(0xFFFF9F0A),

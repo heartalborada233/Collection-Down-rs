@@ -64,9 +64,7 @@ class LiquidGlassSurface extends StatelessWidget {
               )
             : null,
       ),
-      child: padding == null
-          ? child
-          : Padding(padding: padding!, child: child),
+      child: padding == null ? child : Padding(padding: padding!, child: child),
     );
 
     final clipped = ClipRRect(
@@ -200,12 +198,7 @@ class _LiquidGlassIconButtonState extends State<LiquidGlassIconButton> {
               shape: BoxShape.circle,
               color: _hovered && enabled ? hoverColor : Colors.transparent,
             ),
-            child: Icon(
-              widget.icon,
-              size: widget.iconSize,
-              color: fg,
-              semanticLabel: widget.tooltip,
-            ),
+            child: Icon(widget.icon, size: widget.iconSize, color: fg),
           ),
         ),
       ),
@@ -222,6 +215,7 @@ class _LiquidGlassIconButtonState extends State<LiquidGlassIconButton> {
     }
 
     return Semantics(
+      container: true,
       button: true,
       enabled: enabled,
       label: widget.tooltip,
@@ -316,11 +310,19 @@ class _LiquidGlassCapsuleButtonState extends State<LiquidGlassCapsuleButton> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (widget.icon != null) ...[
-                  Icon(widget.icon, size: (widget.fontSize ?? 13) + 1, color: fg),
+                  Icon(
+                    widget.icon,
+                    size: (widget.fontSize ?? 13) + 1,
+                    color: fg,
+                  ),
                   const SizedBox(width: 5),
                 ],
                 Text(
                   widget.label,
+                  textScaler: p.desktop
+                      ? null
+                      : MediaQuery.textScalerOf(context)
+                            .clamp(maxScaleFactor: 1.6),
                   maxLines: 1,
                   softWrap: false,
                   overflow: TextOverflow.ellipsis,
@@ -348,12 +350,7 @@ class _LiquidGlassCapsuleButtonState extends State<LiquidGlassCapsuleButton> {
       );
     }
 
-    return Semantics(
-      button: true,
-      enabled: enabled,
-      label: widget.label,
-      child: button,
-    );
+    return Semantics(button: true, enabled: enabled, child: button);
   }
 }
 

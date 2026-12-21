@@ -59,6 +59,8 @@ dependency_overrides:
       url: https://github.com/Carapacik/media-kit.git
       ref: 5fde2b5b1e120a87ab9888d74cb2d225ddc5053d
       path: libs/windows/media_kit_libs_windows_video
+  # The SwiftPM video plugin selects a stub unless it can see the iOS
+  # frameworks as a sibling Swift package from the same plugin family.
   media_kit_libs_ios_video:
     git:
       url: https://github.com/Carapacik/media-kit.git

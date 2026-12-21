@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import '../../core/bridge/api.dart' as api;
 import '../../core/model.dart';
 import '../../features/preview.dart' show previewTypes, showPreview, videoTypes;
+import '../../features/settings_controller.dart';
 import '../../features/task_actions.dart';
 import '../../features/download_file_info.dart';
 import '../../features/task_groups.dart';
@@ -19,14 +20,41 @@ import '../apple/dialogs.dart';
 import '../apple/glass.dart';
 import '../apple/icons.dart';
 import '../apple/motion.dart';
-import '../../features/settings_controller.dart';
 import '../apple/tokens.dart';
 import '../controls.dart';
+import 'native_chrome.dart';
 import 'shell.dart' show IosChromeMetrics;
 
 // ---------------------------------------------------------------------------
 // Search
 // ---------------------------------------------------------------------------
+
+/// Primary actions use the same weight as the search button. Keep the
+/// minimum hit area, but let Dynamic Type expand the label vertically.
+class _IosPrimaryAction extends StatelessWidget {
+  const _IosPrimaryAction(this.label, {required this.onPressed});
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => cu.CupertinoButton.filled(
+    borderRadius: BorderRadius.circular(AppleRadii.capsule),
+    minimumSize: const Size(44, 48),
+    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+    onPressed: onPressed,
+    child: Text(
+      label,
+      textAlign: TextAlign.center,
+      style: const TextStyle(
+        fontFamilyFallback: appleFontFallback,
+        fontWeight: FontWeight.w600,
+        fontSize: 16,
+        height: 1.25,
+      ),
+    ),
+  );
+}
 
 class IosSearchView extends StatelessWidget {
   const IosSearchView(this.m, {super.key});
@@ -35,162 +63,221 @@ class IosSearchView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final metrics = IosChromeMetrics.of(context);
-    final pal = ApplePalette.of(context, desktop: false);
     final t = AppleTypography.of(context, desktop: false);
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(16, metrics.topInset + 4, 16, 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SearchControls(m),
-          const SizedBox(height: 10),
-          if (m.busy) ...[
-            const AppleProgressBar(value: null),
-            const SizedBox(height: 8),
-          ],
-          if (m.error.isNotEmpty) ...[
-            AppleNotice(
-              m.error,
-              error: true,
-              desktop: false,
-              retry: () => m.run(refresh: true),
-            ),
-            const SizedBox(height: 8),
-          ],
-          if (m.searched) ...[
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8, left: 4),
-              child: Text(
-                m.csv
-                    ? '已显示 ${m.hits.length} / ${m.total} 项  ·  ${m.source}'
-                    : '“${m.submitted}”  ·  已加载 ${m.hits.length} 项',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.footnote.copyWith(color: pal.secondaryLabel),
-              ),
-            ),
-            Expanded(
-              child: m.hits.isEmpty
-                  ? Padding(
-                      padding: EdgeInsets.only(bottom: metrics.bottomInset),
-                      child: const AppleEmptyView(
-                        icon: AppleIcons.searchOff,
-                        title: '没有找到相关资源',
-                        caption: '换个关键词，或尝试 CSV 查询',
-                        desktop: false,
+    final hasResults = m.searched && m.hits.isNotEmpty;
+    // One scroll position lets the field, filters and any validation error
+    // move out of the way, even above a landscape number keyboard.
+    return LayoutBuilder(
+      builder: (c, box) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: SearchFeed(
+            m,
+            bottomPadding: metrics.bottomInset,
+            slivers: [
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.only(top: metrics.topInset + 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SearchControls(
+                        m,
+                        showKeyboardDismiss:
+                            box.maxHeight < 230 &&
+                            metrics.topInset == MediaQuery.paddingOf(c).top,
                       ),
-                    )
-                  : _buildResults(context, metrics.bottomInset, pal, t),
-            ),
-          ] else if (m.busy)
-            Expanded(
-              child: Padding(
-                padding: EdgeInsets.only(bottom: metrics.bottomInset),
-                child: const Center(
-                  child: cu.CupertinoActivityIndicator(radius: 13),
+                      if (m.busy) ...[
+                        const SizedBox(height: 10),
+                        const AppleProgressBar(value: null),
+                      ],
+                      if (m.error.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        AppleNotice(
+                          m.error,
+                          error: true,
+                          desktop: false,
+                          retry: m.byId ? null : () => m.run(refresh: true),
+                        ),
+                      ],
+                      if (m.searched)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(4, 16, 4, 12),
+                          child: Text(
+                            m.csv
+                                ? '已显示 ${m.hits.length} / ${m.total} 项  ·  ${m.source}'
+                                : '“${m.submitted}”  ·  已加载 ${m.hits.length} 项',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.footnote,
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-            )
-          else
-            Expanded(
-              child: _IosSearchSuggestions(
-                m: m,
-                bottomInset: metrics.bottomInset,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildResults(
-    BuildContext context,
-    double bottomInset,
-    ApplePalette pal,
-    AppleTypography t,
-  ) {
-    if (m.csv) {
-      return SearchFeed(
-        m,
-        bottomPadding: bottomInset,
-        slivers: [
-          SliverToBoxAdapter(
-            child: cu.CupertinoListSection.insetGrouped(
-              margin: EdgeInsets.zero,
-              children: [
-                for (final h in m.hits)
-                  cu.CupertinoListTile(
-                    title: Text(
-                      h.name,
-                      maxLines: 2,
+              if (hasResults && m.csv)
+                SliverList.builder(
+                  itemCount: m.hits.length,
+                  itemBuilder: (context, i) {
+                    final hit = m.hits[i];
+                    final pal = ApplePalette.of(context, desktop: false);
+                    final last = i == m.hits.length - 1;
+                    final longId =
+                        hit.id.length > 9 ||
+                        MediaQuery.textScalerOf(context).scale(13) > 17;
+                    final id = Text(
+                      '#${hit.id}',
+                      maxLines: 3,
                       overflow: TextOverflow.ellipsis,
-                      style: t.subheadline.copyWith(fontSize: 16),
-                    ),
-                    additionalInfo: Text('#${h.id}', style: t.footnote),
-                    trailing: const cu.CupertinoListTileChevron(),
+                      style: t.footnote,
+                    );
+                    const radius = Radius.circular(AppleRadii.iosCard);
+                    return DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: pal.surface,
+                        borderRadius: BorderRadius.vertical(
+                          top: i == 0 ? radius : Radius.zero,
+                          bottom: last ? radius : Radius.zero,
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          cu.CupertinoListTile(
+                            title: Text(
+                              hit.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.body,
+                            ),
+                            subtitle: longId ? id : null,
+                            additionalInfo: longId ? null : id,
+                            trailing: const cu.CupertinoListTileChevron(),
+                            onTap: () => m.open(hit),
+                          ),
+                          if (!last)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 16),
+                              child: ColoredBox(
+                                color: pal.separator,
+                                child: const SizedBox(
+                                  height: 0.5,
+                                  width: double.infinity,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                )
+              else if (hasResults)
+                SearchWaterfall(
+                  m,
+                  tile: (c, h, correction) => _IosResultCard(
+                    hit: h,
+                    correction: correction,
                     onTap: () => m.open(h),
                   ),
-              ],
-            ),
+                )
+              else if (m.searched && m.error.isEmpty && !m.busy)
+                const SliverToBoxAdapter(
+                  child: AppleEmptyView(
+                    icon: AppleIcons.searchOff,
+                    title: '没有找到相关资源',
+                    caption: '换个关键词，或尝试 CSV 查询',
+                    desktop: false,
+                  ),
+                )
+              else if (!m.busy)
+                SliverToBoxAdapter(child: _IosSearchSuggestions(m)),
+            ],
           ),
-        ],
-      );
-    }
-
-    return SearchFeed(
-      m,
-      bottomPadding: bottomInset,
-      slivers: [
-        SearchWaterfall(
-          m,
-          tile: (c, h, correction) => _IosResultCard(
-            hit: h,
-            correction: correction,
-            onTap: () => m.open(h),
-          ),
-        ),
-      ],
+        );
+      },
     );
   }
 }
 
 class _IosSearchSuggestions extends StatelessWidget {
-  const _IosSearchSuggestions({required this.m, required this.bottomInset});
+  const _IosSearchSuggestions(this.m);
   final AppModel m;
-  final double bottomInset;
 
   @override
   Widget build(BuildContext context) {
-    final options = m.recent.isNotEmpty
-        ? m.recent
-        : const [(0, 'BanG Dream!'), (1, '106726'), (2, '67861')];
-    final title = m.recent.isEmpty ? '搜索示例' : '最近搜索';
+    final compact = MediaQuery.sizeOf(context).height < 500;
+    final examples = m.recent.isEmpty;
+    final options = examples
+        ? const [(0, 'BanG Dream!'), (1, '106726'), (2, '67861')]
+        : m.recent;
     final pal = ApplePalette.of(context, desktop: false);
     final t = AppleTypography.of(context, desktop: false);
 
-    return ListView(
-      padding: EdgeInsets.only(top: 4, bottom: bottomInset),
-      children: [
-        cu.CupertinoListSection.insetGrouped(
-          margin: EdgeInsets.zero,
-          header: Text(
-            title,
-            style: t.footnote.copyWith(fontWeight: FontWeight.w500),
+    Widget suggestion(int mode, String text) {
+      final (icon, color) = switch (mode) {
+        1 => (AppleIcons.stack, const Color(0xFF5856D6)),
+        2 => (AppleIcons.palette, const Color(0xFFFF2D55)),
+        _ => (examples ? AppleIcons.search : AppleIcons.clock, pal.accent),
+      };
+      final large = MediaQuery.textScalerOf(context).scale(16) > 21;
+      return Semantics(
+        button: true,
+        child: cu.CupertinoListTile(
+          padding: EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: compact ? 6 : 12,
           ),
-          children: [
-            for (final item in options)
-              cu.CupertinoListTile(
-                leading: Icon(
-                  m.recent.isEmpty ? AppleIcons.search : AppleIcons.clock,
-                  size: 19,
-                  color: pal.secondaryLabel,
-                ),
-                title: Text(item.$2, style: t.body.copyWith(fontSize: 16)),
-                additionalInfo: Text(modes[item.$1], style: t.footnote),
-                trailing: const cu.CupertinoListTileChevron(),
-                onTap: () => m.changeMode(item.$1, text: item.$2, submit: true),
+          leadingSize: 34,
+          leading: DecoratedBox(
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: pal.dark ? 0.23 : 0.11),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: SizedBox.expand(
+              child: Icon(
+                icon,
+                size: 22,
+                color: pal.dark ? Color.lerp(color, pal.label, .35) : color,
               ),
+            ),
+          ),
+          title: Text(
+            text,
+            style: t.body,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: large ? Text(modes[mode], style: t.footnote) : null,
+          additionalInfo: large
+              ? null
+              : Text(
+                  modes[mode],
+                  style: t.subheadline.copyWith(color: pal.secondaryLabel),
+                ),
+          trailing: const cu.CupertinoListTileChevron(),
+          onTap: () => m.changeMode(mode, text: text, submit: true),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(
+            4,
+            compact ? 12 : 28,
+            4,
+            compact ? 6 : 12,
+          ),
+          child: Text(examples ? '搜索示例' : '最近搜索', style: t.title),
+        ),
+        AppleGroupedCard(
+          desktop: false,
+          radius: 20,
+          dividerIndent: 64,
+          children: [
+            for (final (mode, text) in options) suggestion(mode, text),
           ],
         ),
       ],
@@ -282,6 +369,100 @@ class _IosResultCardState extends State<_IosResultCard> {
 // Detail
 // ---------------------------------------------------------------------------
 
+/// A phone-sized circular selection mark, not a scaled desktop checkbox.
+/// The inspector/fold action belongs to the row, so only this 44pt target
+/// toggles a resource. For file types the same target spans the whole row.
+class _IosSelection extends StatelessWidget {
+  const _IosSelection({
+    required this.identifier,
+    required this.value,
+    required this.label,
+    required this.onChanged,
+    this.content,
+  });
+
+  final String identifier;
+  final bool? value;
+  final String label;
+  final VoidCallback onChanged;
+  final Widget? content;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ApplePalette.of(context, desktop: false);
+    final active = value != false;
+    final duration = AppleMotion.duration(context, AppleMotion.quick);
+    final mark = SizedBox.square(
+      dimension: 44,
+      child: Center(
+        child: AnimatedContainer(
+          key: const ValueKey('ios-selection-mark'),
+          duration: duration,
+          curve: AppleMotion.curve,
+          width: 26,
+          height: 26,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: active ? p.accentFill : const Color(0x00000000),
+            border: Border.all(
+              width: p.highContrast ? 2.2 : 1.6,
+              color: active
+                  ? p.accentFill
+                  : p.highContrast
+                  ? p.label
+                  : const Color(0xFF8E8E93),
+            ),
+          ),
+          child: AnimatedSwitcher(
+            duration: duration,
+            switchInCurve: AppleMotion.curve,
+            transitionBuilder: (child, animation) =>
+                ScaleTransition(scale: animation, child: child),
+            child: active
+                ? Icon(
+                    value == null
+                        ? AppleIcons.minus
+                        : cu.CupertinoIcons.check_mark,
+                    key: ValueKey(value),
+                    size: 18,
+                    color: const Color(0xFFFFFFFF),
+                  )
+                : null,
+          ),
+        ),
+      ),
+    );
+
+    return Semantics(
+      container: true,
+      enabled: true,
+      excludeSemantics: true,
+      identifier: identifier,
+      label: label,
+      checked: value ?? false,
+      mixed: value == null,
+      onTap: onChanged,
+      child: cu.CupertinoButton(
+        minimumSize: const Size.square(44),
+        padding: EdgeInsets.zero,
+        onPressed: onChanged,
+        child: content == null
+            ? mark
+            : Padding(
+                padding: const EdgeInsets.fromLTRB(6, 5, 16, 5),
+                child: Row(
+                  children: [
+                    mark,
+                    const SizedBox(width: 6),
+                    Expanded(child: content!),
+                  ],
+                ),
+              ),
+      ),
+    );
+  }
+}
+
 Future<void> confirmIosDownload(BuildContext context, AppModel m) async {
   final files = m.chosen;
   final version = m.catalog?.version;
@@ -309,64 +490,75 @@ Future<void> confirmIosDownload(BuildContext context, AppModel m) async {
               .map((v) => v.index)
               .toList();
           final submit = chosen.isEmpty ? null : () => Navigator.pop(d, chosen);
-          return SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+          final destination = Platform.isIOS
+              ? '应用文稿 / ${p.basename(plan.directory)}'
+              : plan.directory;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 18),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 14, left: 4),
-                  child: Text('确认下载', style: t.title),
-                ),
-                cu.CupertinoListSection.insetGrouped(
-                  margin: EdgeInsets.zero,
-                  children: [
-                    for (int i = 0; i < types.length; i++)
-                      if (counts[i] > 0)
-                        cu.CupertinoListTile(
-                          leading: cu.CupertinoCheckbox(
-                            value: enabled.contains(i),
-                            onChanged: (_) => change(() {
-                              if (!enabled.remove(i)) enabled.add(i);
-                            }),
-                          ),
-                          title: Text(
-                            types[i],
-                            style: t.body.copyWith(fontSize: 16),
-                          ),
-                          additionalInfo: Text(
-                            '${counts[i]}',
-                            style: t.footnote,
-                          ),
-                          onTap: () => change(() {
-                            if (!enabled.remove(i)) enabled.add(i);
-                          }),
-                        ),
-                  ],
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 12, 8, 18),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  padding: const EdgeInsets.only(bottom: 12, left: 4),
+                  child: Row(
                     children: [
-                      Text(
-                        '保存到  ${plan.directory}',
-                        style: t.footnote.copyWith(color: pal.secondaryLabel),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        '已有文件将${m.settings.overwrite ? '覆盖' : '跳过'}',
-                        style: t.footnote.copyWith(color: pal.secondaryLabel),
-                      ),
+                      Expanded(child: Text('确认下载', style: t.title)),
+                      const _SheetClose(),
                     ],
                   ),
                 ),
-                cu.CupertinoButton.filled(
-                  borderRadius: BorderRadius.circular(AppleRadii.capsule),
-                  onPressed: submit,
-                  child: Text('下载 ${chosen.length} 个文件'),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        AppleGroupedCard(
+                          desktop: false,
+                          radius: 20,
+                          dividerIndent: 56,
+                          children: [
+                            for (int i = 0; i < types.length; i++)
+                              if (counts[i] > 0)
+                                _IosSelection(
+                                  identifier: 'ios.file-kind.$i',
+                                  label: '${types[i]}，${counts[i]} 个文件',
+                                  value: enabled.contains(i),
+                                  onChanged: () => change(() {
+                                    if (!enabled.remove(i)) enabled.add(i);
+                                  }),
+                                  content: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(types[i], style: t.body),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        '${counts[i]}',
+                                        style: t.subheadline.copyWith(
+                                          color: pal.secondaryLabel,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                          ],
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(8, 12, 8, 18),
+                          child: Text(
+                            '保存到  $destination\n已有文件将${m.settings.overwrite ? '覆盖' : '跳过'}',
+                            style: t.footnote.copyWith(height: 1.5),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
+                _IosPrimaryAction('下载 ${chosen.length} 个文件', onPressed: submit),
               ],
             ),
           );
@@ -418,11 +610,7 @@ class IosDetailView extends StatelessWidget {
           title: '未能打开资源',
           caption: m.error.isEmpty ? '查询已取消' : m.error,
           desktop: false,
-          control: cu.CupertinoButton.filled(
-            borderRadius: BorderRadius.circular(AppleRadii.capsule),
-            onPressed: m.reload,
-            child: const Text('重试'),
-          ),
+          control: _IosPrimaryAction('重试', onPressed: m.reload),
         ),
       );
     }
@@ -455,14 +643,13 @@ class IosDetailView extends StatelessWidget {
         final all = m.selected.length == m.selectable;
         final fold = m.folded.isEmpty;
         final visible = m.visible;
-        final barBottom = metrics.panes == 1
-            ? metrics.bottomInset - 14
-            : metrics.bottomInset;
+        final barBottom = metrics.bottomInset;
 
         final list = CustomScrollView(
           key: PageStorageKey(m.target?.id),
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
+            cu.CupertinoSliverRefreshControl(onRefresh: m.reload),
             SliverToBoxAdapter(
               child: Padding(
                 padding: EdgeInsets.fromLTRB(16, metrics.topInset + 4, 16, 8),
@@ -473,16 +660,14 @@ class IosDetailView extends StatelessWidget {
                       children: [
                         LiquidGlassCapsuleButton(
                           label: all ? '清空' : '全选',
-                          height: 30,
-                          standalone: true,
+                          height: 44,
                           desktop: false,
                           onPressed: () => m.selectAll(!all),
                         ),
                         const Spacer(),
                         LiquidGlassCapsuleButton(
                           label: fold ? '全部折叠' : '全部展开',
-                          height: 30,
-                          standalone: true,
+                          height: 44,
                           desktop: false,
                           onPressed: m.foldAll,
                         ),
@@ -514,7 +699,6 @@ class IosDetailView extends StatelessWidget {
                 ),
               ),
             ),
-            cu.CupertinoSliverRefreshControl(onRefresh: m.reload),
             SliverPadding(
               padding: EdgeInsets.fromLTRB(12, 0, 12, barBottom + 64),
               sliver: SliverList.builder(
@@ -557,9 +741,9 @@ class IosDetailView extends StatelessWidget {
               bottom: barBottom,
               child: Align(
                 alignment: Alignment.center,
-                child: LiquidGlassCapsule(
-                  desktop: false,
-                  padding: const EdgeInsets.fromLTRB(16, 6, 6, 6),
+                child: IosGlassGroup(
+                  radius: 28,
+                  padding: const EdgeInsets.fromLTRB(18, 6, 6, 6),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -578,9 +762,9 @@ class IosDetailView extends StatelessWidget {
                       LiquidGlassCapsuleButton(
                         label: '下载所选',
                         icon: AppleIcons.download,
-                        height: 32,
+                        height: 44,
                         horizontalPadding: 14,
-                        fontSize: 13.5,
+                        fontSize: 15,
                         tinted: true,
                         desktop: false,
                         onPressed: m.selected.isEmpty || m.busy
@@ -623,14 +807,12 @@ class _IosResourceRow extends StatelessWidget {
       if (!split) {
         showAppleSheet<void>(
           context,
-          builder: (d) => SizedBox(
-            height: MediaQuery.sizeOf(d).height * 0.78,
-            child: _IosInspector(
-              m: m,
-              index: index,
-              topPadding: 10,
-              bottomPadding: 24,
-            ),
+          builder: (d) => _IosInspector(
+            m: m,
+            index: index,
+            modal: true,
+            topPadding: 6,
+            bottomPadding: 20,
           ),
         );
       }
@@ -651,27 +833,18 @@ class _IosResourceRow extends StatelessWidget {
         ),
         child: Row(
           children: [
-            if (group) ...[
-              Icon(
-                m.folded.contains(index)
-                    ? AppleIcons.chevronRight
-                    : AppleIcons.chevronDown,
-                size: 15,
-                color: pal.secondaryLabel,
-              ),
-              const SizedBox(width: 2),
-            ],
-            cu.CupertinoCheckbox(
-              tristate: true,
+            _IosSelection(
+              identifier: 'ios.resource.$index',
+              label: row.name,
               value: m.checked(index),
-              onChanged: (_) => m.check(index),
+              onChanged: () => m.check(index),
             ),
             const SizedBox(width: 6),
             if (!group) ...[
               ClipRRect(
                 borderRadius: BorderRadius.circular(AppleRadii.iosThumb),
                 child: SizedBox.square(
-                  dimension: 46,
+                  dimension: 50,
                   child: Cover(
                     thumb?.thumbnail ?? '',
                     icon: row.assets.any((a) => a.kind == 1)
@@ -691,7 +864,7 @@ class _IosResourceRow extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: t.subheadline.copyWith(
-                      fontSize: 15.5,
+                      fontSize: group ? 17 : 16,
                       fontWeight: group ? FontWeight.w600 : FontWeight.w500,
                     ),
                   ),
@@ -713,14 +886,26 @@ class _IosResourceRow extends StatelessWidget {
               LiquidGlassIconButton(
                 icon: AppleIcons.info,
                 tooltip: '查看资源',
-                size: 30,
-                iconSize: 18,
+                size: 44,
+                iconSize: 21,
                 color: pal.accent,
                 desktop: false,
                 onPressed: inspect,
               ),
-            if (!group && !split)
-              Icon(AppleIcons.chevronRight, size: 15, color: pal.tertiaryLabel),
+            if (group || !split)
+              Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: AnimatedRotation(
+                  turns: group && !m.folded.contains(index) ? 0.25 : 0,
+                  duration: AppleMotion.duration(context, AppleMotion.quick),
+                  curve: AppleMotion.curve,
+                  child: Icon(
+                    AppleIcons.chevronRight,
+                    size: group ? 19 : 17,
+                    color: group ? pal.secondaryLabel : pal.tertiaryLabel,
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -734,29 +919,46 @@ class _IosInspector extends StatelessWidget {
     required this.index,
     required this.topPadding,
     required this.bottomPadding,
+    this.modal = false,
   });
 
   final AppModel m;
   final int index;
   final double topPadding;
   final double bottomPadding;
+  final bool modal;
 
   @override
   Widget build(BuildContext context) {
     final row = m.rows[index];
-    final pal = ApplePalette.of(context, desktop: false);
     final t = AppleTypography.of(context, desktop: false);
     final image = row.assets.where((a) => a.thumbnail.isNotEmpty).firstOrNull;
     final version = m.catalog!.version;
 
     return ListView(
+      shrinkWrap: modal,
       padding: EdgeInsets.fromLTRB(16, topPadding, 16, bottomPadding),
       children: [
-        Text(row.name, style: t.title),
-        if (row.width > 0) ...[
-          const SizedBox(height: 3),
-          Text('${row.width} × ${row.height}', style: t.footnote),
-        ],
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(row.name, style: t.title),
+                  ),
+                  if (row.width > 0) ...[
+                    const SizedBox(height: 3),
+                    Text('${row.width} × ${row.height}', style: t.footnote),
+                  ],
+                ],
+              ),
+            ),
+            if (modal) ...[const SizedBox(width: 10), const _SheetClose()],
+          ],
+        ),
         if (image != null) ...[
           const SizedBox(height: 14),
           Center(
@@ -788,36 +990,110 @@ class _IosInspector extends StatelessWidget {
         ],
         const SizedBox(height: 16),
         if (row.assets.isNotEmpty)
-          cu.CupertinoListSection.insetGrouped(
-            margin: EdgeInsets.zero,
+          AppleGroupedCard(
+            desktop: false,
+            radius: 20,
+            dividerIndent: 53,
             children: [
-              for (final a in row.assets)
-                cu.CupertinoListTile(
-                  leading: Icon(
-                    a.kind == 1 || a.kind == 4
-                        ? AppleIcons.playCircle
-                        : a.kind == 2
-                        ? AppleIcons.animation
-                        : AppleIcons.image,
-                    color: pal.accent,
-                  ),
-                  title: Text(a.label, style: t.body.copyWith(fontSize: 16)),
-                  subtitle: Text(
-                    '${a.format}\n${a.relative}',
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.caption,
-                  ),
-                  trailing: Icon(
-                    AppleIcons.expand,
-                    size: 16,
-                    color: pal.tertiaryLabel,
-                  ),
-                  onTap: () => showPreview(context, version, a),
-                ),
+              for (final asset in row.assets)
+                _InspectorAsset(asset: asset, version: version),
             ],
           ),
       ],
+    );
+  }
+}
+
+class _InspectorAsset extends StatelessWidget {
+  const _InspectorAsset({required this.asset, required this.version});
+
+  final AssetView asset;
+  final int version;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = ApplePalette.of(context, desktop: false);
+    final t = AppleTypography.of(context, desktop: false);
+    final icon = switch (asset.kind) {
+      1 || 4 => AppleIcons.playCircle,
+      2 => AppleIcons.animation,
+      _ => AppleIcons.image,
+    };
+    final parts = asset.relative.split('/');
+    final pathStyle = t.footnote.copyWith(height: 1.4);
+    void preview() => showPreview(context, version, asset);
+    return Semantics(
+      container: true,
+      identifier: 'ios.asset.${asset.index}',
+      button: true,
+      label: '${asset.label}，${asset.format}，${asset.relative}',
+      onTap: preview,
+      excludeSemantics: true,
+      child: AppleHoverRow(
+        desktop: false,
+        onTap: preview,
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            Icon(icon, size: 27, color: p.accent),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        asset.label,
+                        style: t.headline.copyWith(fontSize: 16),
+                      ),
+                      Text(asset.format, style: t.footnote),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  // Prefer a directory boundary over splitting a short file
+                  // name from its extension. Oversized parts can still wrap.
+                  Wrap(
+                    key: ValueKey(asset.relative),
+                    children: [
+                      for (final part in parts.take(parts.length - 1))
+                        Text('$part/', style: pathStyle),
+                      Text(parts.last, style: pathStyle),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Icon(AppleIcons.expand, size: 19, color: p.secondaryLabel),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SheetClose extends StatelessWidget {
+  const _SheetClose();
+
+  @override
+  Widget build(BuildContext context) {
+    // Avoid embedding another UIKit view in a popup above glass: on iOS the
+    // additional compositing layer can obscure rows behind the button.
+    final p = ApplePalette.of(context, desktop: false);
+    return DecoratedBox(
+      decoration: BoxDecoration(shape: BoxShape.circle, color: p.fillSecondary),
+      child: LiquidGlassIconButton(
+        icon: AppleIcons.close,
+        tooltip: '关闭',
+        size: 44,
+        iconSize: 20,
+        desktop: false,
+        onPressed: () => Navigator.maybePop(context),
+      ),
     );
   }
 }
@@ -872,11 +1148,7 @@ class _IosDownloadsViewState extends ConsumerState<IosDownloadsView> {
           title: '还没有下载任务',
           caption: '在资源详情中勾选需要的文件，即可批量下载。',
           desktop: false,
-          control: cu.CupertinoButton.filled(
-            borderRadius: BorderRadius.circular(AppleRadii.capsule),
-            onPressed: () => m.navigate(0),
-            child: const Text('浏览资源'),
-          ),
+          control: _IosPrimaryAction('浏览资源', onPressed: () => m.navigate(0)),
         ),
       );
     }
@@ -905,7 +1177,7 @@ class _IosDownloadsViewState extends ConsumerState<IosDownloadsView> {
         all.length > groups[1].length;
 
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, metrics.topInset + 4, 16, 0),
+      padding: EdgeInsets.fromLTRB(20, metrics.topInset + 6, 20, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -926,65 +1198,57 @@ class _IosDownloadsViewState extends ConsumerState<IosDownloadsView> {
                 ),
               ),
               if (hasBatchActions)
-                LiquidGlassCapsule(
-                  desktop: false,
-                  shadow: false,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 3,
-                    vertical: 2,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (active.isNotEmpty)
-                        LiquidGlassIconButton(
-                          icon: AppleIcons.pause,
-                          tooltip: '全部暂停',
-                          size: 30,
-                          iconSize: 15,
-                          desktop: false,
-                          onPressed: () => m.control('pause'),
-                        ),
-                      if (paused)
-                        LiquidGlassIconButton(
-                          icon: AppleIcons.play,
-                          tooltip: '全部继续',
-                          size: 30,
-                          iconSize: 15,
-                          desktop: false,
-                          onPressed: () => m.control('resume'),
-                        ),
-                      if (groups[3].isNotEmpty)
-                        LiquidGlassIconButton(
-                          icon: AppleIcons.retry,
-                          tooltip: '重试全部失败项',
-                          size: 30,
-                          iconSize: 15,
-                          desktop: false,
-                          onPressed: () => m.control('retry'),
-                        ),
-                      if (all.length > groups[1].length)
-                        LiquidGlassIconButton(
-                          icon: AppleIcons.delete,
-                          tooltip: '清除历史',
-                          size: 30,
-                          iconSize: 15,
-                          color: pal.destructive,
-                          desktop: false,
-                          onPressed: () async {
-                            if (await showAppleConfirmDialog(
-                              context,
-                              title: '清除历史记录？',
-                              message: '保留已下载的文件和仍在队列中的任务。',
-                              confirm: '清除',
-                              destructive: true,
-                            )) {
-                              await m.control('clear');
-                            }
-                          },
-                        ),
-                    ],
-                  ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (active.isNotEmpty)
+                      LiquidGlassIconButton(
+                        icon: AppleIcons.pause,
+                        tooltip: '全部暂停',
+                        size: 44,
+                        iconSize: 18,
+                        desktop: false,
+                        onPressed: () => m.control('pause'),
+                      ),
+                    if (paused)
+                      LiquidGlassIconButton(
+                        icon: AppleIcons.play,
+                        tooltip: '全部继续',
+                        size: 44,
+                        iconSize: 18,
+                        desktop: false,
+                        onPressed: () => m.control('resume'),
+                      ),
+                    if (groups[3].isNotEmpty)
+                      LiquidGlassIconButton(
+                        icon: AppleIcons.retry,
+                        tooltip: '重试全部失败项',
+                        size: 44,
+                        iconSize: 18,
+                        desktop: false,
+                        onPressed: () => m.control('retry'),
+                      ),
+                    if (all.length > groups[1].length)
+                      LiquidGlassIconButton(
+                        icon: AppleIcons.delete,
+                        tooltip: '清除历史',
+                        size: 44,
+                        iconSize: 18,
+                        color: pal.destructive,
+                        desktop: false,
+                        onPressed: () async {
+                          if (await showAppleConfirmDialog(
+                            context,
+                            title: '清除历史记录？',
+                            message: '保留已下载的文件和仍在队列中的任务。',
+                            confirm: '清除',
+                            destructive: true,
+                          )) {
+                            await m.control('clear');
+                          }
+                        },
+                      ),
+                  ],
                 ),
             ],
           ),
@@ -1101,7 +1365,7 @@ class _IosTaskGroupCard extends StatelessWidget {
                     curve: AppleMotion.curve,
                     child: Icon(
                       AppleIcons.chevronRight,
-                      size: 14,
+                      size: 17,
                       color: pal.secondaryLabel,
                     ),
                   ),
@@ -1115,7 +1379,7 @@ class _IosTaskGroupCard extends StatelessWidget {
                         color: tone.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(8),
                       ),
-                      child: Icon(AppleIcons.folder, size: 16, color: tone),
+                      child: Icon(AppleIcons.folder, size: 19, color: tone),
                     ),
                     const SizedBox(width: 10),
                   ],
@@ -1172,7 +1436,7 @@ class _IosTaskGroupCard extends StatelessWidget {
                     AppleDownloadControl(
                       state: controlState,
                       fraction: fraction,
-                      size: 36,
+                      size: 44,
                       desktop: false,
                       doneIcon: Platform.isIOS
                           ? AppleIcons.share
@@ -1212,7 +1476,7 @@ class _IosTaskGroupCard extends StatelessWidget {
                                   ? AppleIcons.close
                                   : AppleIcons.delete,
                               tooltip: g.canCancel ? '取消任务' : '移除记录',
-                              size: 30,
+                              size: 44,
                               iconSize: 14,
                               color: g.canCancel
                                   ? pal.secondaryLabel
@@ -1372,7 +1636,7 @@ class _IosChildTaskRow extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(icon, size: 16, color: pal.secondaryLabel),
+              Icon(icon, size: 20, color: pal.secondaryLabel),
               const SizedBox(width: 9),
               Expanded(
                 child: DownloadFileInfo(
@@ -1436,6 +1700,7 @@ class _IosChildTaskRow extends StatelessWidget {
 
 class IosSettingsView extends ConsumerWidget {
   const IosSettingsView({super.key});
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final metrics = IosChromeMetrics.of(context);
@@ -1451,36 +1716,38 @@ class IosSettingsView extends ConsumerWidget {
       int min,
       int max,
       ValueChanged<int> onChanged,
-    ) => Container(
+    ) => DecoratedBox(
       decoration: BoxDecoration(
         color: pal.fillSecondary,
         borderRadius: BorderRadius.circular(AppleRadii.capsule),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           LiquidGlassIconButton(
             icon: AppleIcons.minus,
             tooltip: '减少$label',
-            size: 28,
-            iconSize: 13,
+            size: 44,
+            iconSize: 16,
             desktop: false,
             onPressed: value <= min ? null : () => onChanged(value - 1),
           ),
-          SizedBox(
-            width: 30,
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 26),
             child: Text(
               '$value',
               textAlign: TextAlign.center,
-              style: t.headline.copyWith(fontSize: 15),
+              style: t.headline.copyWith(
+                fontSize: 16,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
           LiquidGlassIconButton(
             icon: AppleIcons.plus,
             tooltip: '增加$label',
-            size: 28,
-            iconSize: 13,
+            size: 44,
+            iconSize: 16,
             desktop: false,
             onPressed: value >= max ? null : () => onChanged(value + 1),
           ),
@@ -1488,139 +1755,194 @@ class IosSettingsView extends ConsumerWidget {
       ),
     );
 
-    final content = ListView(
+    Widget setting(String label, Widget? control, {String? note}) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final title = Semantics(
+            container: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: t.body),
+                if (note != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    note,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.footnote,
+                  ),
+                ],
+              ],
+            ),
+          );
+          if (control == null) return title;
+          final font = MediaQuery.textScalerOf(context).scale(17);
+          if (constraints.maxWidth < 260 + (font - 17) * 8) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [title, const SizedBox(height: 6), control],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: title),
+              const SizedBox(width: 8),
+              control,
+            ],
+          );
+        },
+      ),
+    );
+
+    Widget heading(String name) => Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Semantics(
+        container: true,
+        header: true,
+        child: Text(
+          name,
+          style: t.subheadline.copyWith(
+            color: pal.secondaryLabel,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
+    );
+
+    Widget group(String name, List<Widget> rows, {String? footer}) => Semantics(
+      container: true,
+      explicitChildNodes: true,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 26),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            heading(name),
+            AppleGroupedCard(
+              desktop: false,
+              radius: 20,
+              dividerIndent: 16,
+              children: rows,
+            ),
+            if (footer != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Text(footer, style: t.footnote),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    return ListView(
       padding: EdgeInsets.fromLTRB(
-        0,
-        metrics.topInset + 4,
-        0,
+        20,
+        metrics.topInset + 10,
+        20,
         metrics.bottomInset,
       ),
       children: [
-        cu.CupertinoListSection.insetGrouped(
-          header: Text('外观', style: t.footnote),
-          children: [
-            cu.CupertinoListTile(
-              title: Text('应用主题', style: t.body),
-              trailing: SizedBox(
-                width: 156,
-                child: ScopePicker(
-                  const ['系统', '浅色', '深色'],
-                  themeKeys.indexOf(settings.theme).clamp(0, 2),
-                  (i) => controller.setTheme(themeKeys[i]),
-                ),
-              ),
-            ),
-          ],
-        ),
-        cu.CupertinoListSection.insetGrouped(
-          header: Text('下载', style: t.footnote),
-          footer: Text(
-            settings.overwrite ? '下载成功后将替换同名目标文件。' : '将保留并跳过已有同名文件。',
-            style: t.caption,
+        heading('外观'),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 26),
+          child: ScopePicker(
+            const ['系统', '浅色', '深色'],
+            themeKeys.indexOf(settings.theme).clamp(0, 2),
+            (i) => controller.setTheme(themeKeys[i]),
           ),
-          children: [
-            cu.CupertinoListTile(
-              title: Text('保存位置', style: t.body),
-              subtitle: Text(
-                Platform.isIOS ? '应用文稿目录' : publicDir(settings),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: t.caption,
-              ),
-              trailing: Platform.isIOS
-                  ? null
-                  : cu.CupertinoButton(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      onPressed: controller.chooseDirectory,
-                      child: const Text('选择', style: TextStyle(fontSize: 15)),
+        ),
+        group('下载', [
+          setting(
+            '保存位置',
+            Platform.isIOS
+                ? null
+                : cu.CupertinoButton(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    onPressed: controller.chooseDirectory,
+                    child: const Text('选择', style: TextStyle(fontSize: 15)),
+                  ),
+            note: Platform.isIOS ? '应用文稿目录' : publicDir(settings),
+          ),
+          setting(
+            '覆盖已有文件',
+            Platform.isIOS
+                ? SizedBox(
+                    width: 64,
+                    height: 44,
+                    child: IosChromeView(
+                      options: {
+                        'kind': 'toggle',
+                        'label': '覆盖已有文件',
+                        'selection': settings.overwrite ? 1 : 0,
+                      },
+                      onActivate: (index) =>
+                          controller.setOverwrite(index == 1),
                     ),
+                  )
+                : cu.CupertinoSwitch(
+                    value: settings.overwrite,
+                    onChanged: controller.setOverwrite,
+                  ),
+          ),
+          setting(
+            '并发文件数',
+            stepper(
+              '并发文件数',
+              settings.concurrent,
+              1,
+              32,
+              controller.setConcurrent,
             ),
-            cu.CupertinoListTile(
-              title: Text('覆盖已有文件', style: t.body),
-              trailing: cu.CupertinoSwitch(
-                value: settings.overwrite,
-                onChanged: controller.setOverwrite,
+          ),
+          setting(
+            '单文件连接数',
+            stepper(
+              '连接数',
+              settings.connections,
+              1,
+              16,
+              controller.setConnections,
+            ),
+          ),
+          setting(
+            '失败重试次数',
+            stepper('重试次数', settings.retries, 0, 10, controller.setRetries),
+          ),
+        ], footer: settings.overwrite ? '下载成功后将替换同名目标文件。' : '将保留并跳过已有同名文件。'),
+        group('存储', [
+          setting(
+            '预览缓存',
+            cu.CupertinoButton(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              onPressed: () async {
+                if (await showAppleConfirmDialog(
+                  context,
+                  title: '清理预览缓存？',
+                  message: '只移除预览缓存，下载文件和断点会保留。',
+                  confirm: '清理',
+                  destructive: true,
+                )) {
+                  PaintingBinding.instance.imageCache.clear();
+                  await controller.refreshCacheSize(clear: true);
+                }
+              },
+              child: Text(
+                '清理',
+                style: TextStyle(fontSize: 16, color: pal.destructive),
               ),
             ),
-            cu.CupertinoListTile(
-              title: Text('并发文件数', style: t.body),
-              trailing: stepper(
-                '并发文件数',
-                settings.concurrent,
-                1,
-                32,
-                controller.setConcurrent,
-              ),
-            ),
-            cu.CupertinoListTile(
-              title: Text('单文件连接数', style: t.body),
-              trailing: stepper(
-                '连接数',
-                settings.connections,
-                1,
-                16,
-                controller.setConnections,
-              ),
-            ),
-            cu.CupertinoListTile(
-              title: Text('失败重试次数', style: t.body),
-              trailing: stepper(
-                '重试次数',
-                settings.retries,
-                0,
-                10,
-                controller.setRetries,
-              ),
-            ),
-          ],
-        ),
-        cu.CupertinoListSection.insetGrouped(
-          header: Text('存储', style: t.footnote),
-          children: [
-            cu.CupertinoListTile(
-              title: Text('预览缓存', style: t.body),
-              subtitle: Text(controller.cacheSize, style: t.caption),
-              trailing: cu.CupertinoButton(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                onPressed: () async {
-                  if (await showAppleConfirmDialog(
-                    context,
-                    title: '清理预览缓存？',
-                    message: '只移除预览缓存，下载文件和断点会保留。',
-                    confirm: '清理',
-                    destructive: true,
-                  )) {
-                    PaintingBinding.instance.imageCache.clear();
-                    await controller.refreshCacheSize(clear: true);
-                  }
-                },
-                child: Text(
-                  '清理',
-                  style: TextStyle(fontSize: 15, color: pal.destructive),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 16),
+            note: controller.cacheSize,
+          ),
+        ]),
         Text(
           'Collection Down  ·  0.1.0',
           textAlign: TextAlign.center,
-          style: t.footnote.copyWith(color: pal.tertiaryLabel),
+          style: t.footnote,
         ),
       ],
     );
-
-    if (metrics.panes > 1) {
-      return Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 680),
-          child: content,
-        ),
-      );
-    }
-    return content;
   }
 }
 
@@ -1644,7 +1966,7 @@ class IosPreviewWindow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final topSafe = MediaQuery.paddingOf(context).top;
+    final safe = MediaQuery.paddingOf(context);
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): () =>
@@ -1652,71 +1974,86 @@ class IosPreviewWindow extends StatelessWidget {
       },
       child: Focus(
         autofocus: true,
-        child: cu.CupertinoPageScaffold(
-          backgroundColor: const Color(0xFF000000),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              child,
-              Positioned(
-                top: topSafe + 10,
-                left: 16,
-                right: 16,
-                child: Row(
+        child: AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.light,
+          child: DefaultTextStyle(
+            style: AppleTypography.of(
+              context,
+              desktop: false,
+            ).body.copyWith(color: const Color(0xFFFFFFFF)),
+            child: Semantics(
+              container: true,
+              explicitChildNodes: true,
+              child: cu.CupertinoPageScaffold(
+                backgroundColor: const Color(0xFF000000),
+                child: Stack(
+                  fit: StackFit.expand,
                   children: [
-                    LiquidGlassIconButton(
-                      icon: AppleIcons.close,
-                      tooltip: '关闭预览',
-                      size: 38,
-                      iconSize: 18,
-                      variant: GlassVariant.clear,
-                      standalone: true,
-                      desktop: false,
-                      onPressed: () => Navigator.maybePop(context),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: LiquidGlassCapsule(
-                          variant: GlassVariant.clear,
-                          desktop: false,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 8,
+                    child,
+                    Positioned(
+                      top: safe.top + 10,
+                      left: safe.left + 16,
+                      right: safe.right + 16,
+                      child: Row(
+                        children: [
+                          LiquidGlassIconButton(
+                            icon: AppleIcons.close,
+                            tooltip: '关闭预览',
+                            size: 44,
+                            iconSize: 18,
+                            variant: GlassVariant.clear,
+                            standalone: true,
+                            desktop: false,
+                            onPressed: () => Navigator.maybePop(context),
                           ),
-                          child: Text(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontFamilyFallback: appleFontFallback,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              color: Color(0xFFF5F5F7),
-                              decoration: TextDecoration.none,
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: LiquidGlassCapsule(
+                                variant: GlassVariant.clear,
+                                desktop: false,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
+                                ),
+                                child: Text(
+                                  name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontFamilyFallback: appleFontFallback,
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w500,
+                                    color: Color(0xFFF5F5F7),
+                                    decoration: TextDecoration.none,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
+                          if (toggle != null) ...[
+                            const SizedBox(width: 10),
+                            LiquidGlassIconButton(
+                              icon: playing
+                                  ? AppleIcons.pause
+                                  : AppleIcons.play,
+                              tooltip: playing ? '暂停' : '播放',
+                              size: 44,
+                              iconSize: 17,
+                              variant: GlassVariant.clear,
+                              standalone: true,
+                              desktop: false,
+                              onPressed: toggle,
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                    if (toggle != null) ...[
-                      const SizedBox(width: 10),
-                      LiquidGlassIconButton(
-                        icon: playing ? AppleIcons.pause : AppleIcons.play,
-                        tooltip: playing ? '暂停' : '播放',
-                        size: 38,
-                        iconSize: 17,
-                        variant: GlassVariant.clear,
-                        standalone: true,
-                        desktop: false,
-                        onPressed: toggle,
-                      ),
-                    ],
                   ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),

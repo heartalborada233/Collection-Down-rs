@@ -1,6 +1,6 @@
 # Collection Down 图形界面
 
-Flutter 负责视图和交互，Rust 负责收藏集与装扮查询、下载、持久化和媒体处理。Windows 和 Android 使用独立的导航、控件和系统集成。macOS、iOS/iPadOS 和 Linux 已加入独立导航入口，目前复用部分 Material 功能页面。
+Flutter 负责视图和交互，Rust 负责收藏集与装扮查询、下载、持久化和媒体处理。Windows 和 Android 使用独立的导航、控件和系统集成。macOS 使用原生 AppKit 窗口；iOS 和 iPadOS 使用 UIKit 导航和自适应 Flutter 页面；Linux 使用 Breeze 风格。
 
 ## Windows 启动其他平台界面
 
@@ -15,7 +15,7 @@ Flutter 负责视图和交互，Rust 负责收藏集与装扮查询、下载、�
 - macOS 使用 scripts/build-macos.sh 合并两种架构的 Rust 静态库，输出未公证的应用 ZIP。关闭窗口后从 Dock 重开，退出应用结束进程。
 - iOS 使用 scripts/build-ios.sh 构建模拟器应用与未签名真机应用。真机安装需在 Xcode 配置签名。下载存入应用文稿目录，后台挂起，前台恢复。下载页可分享或导出已完成文件。
 - Linux 使用 scripts/build-linux.sh 分别构建 x64 和 ARM64 的 AppImage 和 tar.gz，桌面统一使用 Breeze 风格。运行环境需安装 GTK 3、libmpv 和 xdg-utils。
-- Apple 和 Linux 脚本从仓库根目录运行，先在 app 目录执行 flutter pub get --enforce-lockfile。Apple 构建需要 macOS、Xcode 和 CocoaPods。Linux 脚本面向 Ubuntu CI，会通过 sudo 安装构建依赖。
+- Apple 和 Linux 脚本从仓库根目录运行，先在 app 目录执行 flutter pub get --enforce-lockfile。Apple 构建需要 macOS 和 Xcode，播放器库的 SwiftPM 包必须和视频插件配套，避免只链接空实现。Linux 脚本面向 Ubuntu CI，会通过 sudo 安装构建依赖。
 - 发布前手工检查 Apple 真机前后台恢复与文件导出、macOS 双架构启动、Linux Wayland 和 X11 下的播放及目录选择。
 
 ## 从源码构建
@@ -35,6 +35,33 @@ open "app/build/macos/Build/Products/Release/Collection Down.app"
 应用名称由 `macos/Runner/Configs/AppInfo.xcconfig` 的 `PRODUCT_NAME` 统一指定。使用 Icon Composer 编辑 [AppIcon.icon](macos/Runner/AppIcon.icon) 中的卡片和箭头图层。Xcode 会一并生成旧版 macOS 使用的图标。
 
 原生 Mac 窗口使用系统侧边栏、统一工具栏和搜索框。Windows 的 `--ui=macos` 只预览 Flutter 布局，不会加载 AppKit。修改窗口后，除 `flutter test --no-pub test/macos_window_test.dart` 外，也要用打包后的应用检查侧栏收放、搜索、返回、空下载页的“浏览资源”和外观切换。
+
+### iPhone 和 iPad 模拟器
+
+使用 Xcode 26 或更新版、Flutter、Rust 和 iOS 模拟器运行时。iOS 插件由 Swift Package Manager 管理。缺运行时可先在 Xcode 的 Settings → Components 里安装 iOS，或用 `xcodebuild -downloadPlatform iOS`。
+
+在仓库根目录运行下列命令。准备步骤只生成模拟器的 Rust 静态库和 Flutter 插件配置，不需要开发者证书。如果 `xcode-select -p` 指向 Command Line Tools，先在当前终端执行 `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`（按实际 Xcode 路径调整），使后续的 `xcrun` 和 `xcodebuild` 也使用完整的 SDK。
+
+```bash
+bash scripts/build-ios.sh --prepare-simulator
+open app/ios/Runner.xcworkspace
+```
+
+选中 Runner 方案，分别选 iPhone 和 iPad 模拟器。用 ⌘R 启动，⌘U 运行测试。也可以用 `xcrun simctl list devices available` 选取 UDID，再运行：
+
+```bash
+xcodebuild -workspace app/ios/Runner.xcworkspace -scheme Runner \
+  -destination "platform=iOS Simulator,id=$UDID" \
+  -parallel-testing-enabled NO -only-testing:RunnerUITests test
+```
+
+建议用独立模拟器。XCUITest 覆盖旋转、资料库收放、标签切换、ID 校验、本地 CSV 筛选、外观和覆盖开关，截图保留在测试报告中。测试会切换设置并还原，不提交下载。布局和动画测试在 app 目录运行 `flutter test --no-pub test/ios_layout_test.dart test/apple_progress_test.dart`。
+
+- iOS 26 及以后由 UIKit 提供原生标签栏、分段控件和玻璃材质；旧版使用系统控件和模糊材质。内容列表保持不透明。高度不足 500 pt 时保留紧凑导航，避免 iPhone 横屏出现平板侧栏。iPad 直接输入 ID 时不保留空的结果栏。
+- 验证 ID 输入时，iPhone 使用数字键盘；iPad 使用带搜索键的数字及符号布局，避免数字弹窗拦截点按。点右上角收起键盘后，应保留输入内容；再次搜索进入详情时，不应残留搜索框。
+- iOS 视频优先用 AVKit 播放 MP4、M4V 和 MOV；WebM 或系统播放器无法载入的资源用 media_kit 和备用线路。联网检查时，选择含视频的资源，核对文件列表、播放、暂停、继续、关闭返回和图片预览。进入确认下载页即可取消，无需实际下载。
+- 更新播放器时保持 `media_kit_video` 和 `media_kit_libs_ios_video` 使用同一版本的 Swift 包；缺少配套包时视频插件只编译空实现。更新依赖后或在使用独立 Command Line Tools 的环境执行 `flutter pub get` 后，重新运行准备步骤。
+- iOS 与 macOS 共用 [Icon Composer 图标源文件](macos/Runner/AppIcon.icon)。完整的真机与模拟器打包仍使用不带参数的 `bash scripts/build-ios.sh`。
 
 ### Windows 和 Android
 

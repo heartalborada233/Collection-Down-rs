@@ -120,48 +120,13 @@ class AppleDownloadControl extends StatefulWidget {
   State<AppleDownloadControl> createState() => _AppleDownloadControlState();
 }
 
-class _AppleDownloadControlState extends State<AppleDownloadControl>
-    with SingleTickerProviderStateMixin {
-  AnimationController? _spin;
+class _AppleDownloadControlState extends State<AppleDownloadControl> {
   bool _hovered = false;
   bool _pressed = false;
 
   bool get _indeterminate =>
       widget.state == AppleDownloadState.exporting ||
       (widget.state == AppleDownloadState.active && widget.fraction == null);
-
-  void _syncSpin() {
-    if (_indeterminate) {
-      _spin ??= AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 1100),
-      )..repeat();
-    } else {
-      _spin?.dispose();
-      _spin = null;
-    }
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _syncSpin();
-  }
-
-  @override
-  void didUpdateWidget(AppleDownloadControl oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if ((oldWidget.state != widget.state) ||
-        (oldWidget.fraction == null) != (widget.fraction == null)) {
-      _syncSpin();
-    }
-  }
-
-  @override
-  void dispose() {
-    _spin?.dispose();
-    super.dispose();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -206,29 +171,20 @@ class _AppleDownloadControlState extends State<AppleDownloadControl>
 
     final painted = showRing
         ? (_indeterminate
-              ? (reduced
-                    ? CustomPaint(
-                        painter: _RingPainter(
-                          progress: 0.28,
-                          startAngle: -math.pi / 2,
-                          trackColor: pal.fillSecondary,
-                          ringColor: tone,
-                          strokeWidth: 2.5,
-                        ),
-                      )
-                    : AnimatedBuilder(
-                        animation: _spin!,
-                        builder: (_, _) => CustomPaint(
-                          painter: _RingPainter(
-                            progress: 0.28,
-                            startAngle:
-                                -math.pi / 2 + _spin!.value * math.pi * 2,
-                            trackColor: pal.fillSecondary,
-                            ringColor: tone,
-                            strokeWidth: 2.5,
-                          ),
-                        ),
-                      ))
+              ? RepeatingAnimationBuilder<double>(
+                  duration: const Duration(milliseconds: 1100),
+                  paused: reduced,
+                  animatable: Tween(begin: -math.pi / 2, end: 3 * math.pi / 2),
+                  builder: (_, angle, _) => CustomPaint(
+                    painter: _RingPainter(
+                      progress: 0.28,
+                      startAngle: angle,
+                      trackColor: pal.fillSecondary,
+                      ringColor: tone,
+                      strokeWidth: 2.5,
+                    ),
+                  ),
+                )
               : TweenAnimationBuilder<double>(
                   tween: Tween<double>(end: targetProgress),
                   duration: AppleMotion.duration(context, AppleMotion.standard),

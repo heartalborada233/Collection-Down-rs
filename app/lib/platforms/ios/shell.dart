@@ -1,9 +1,12 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:cupertino_ui/cupertino_ui.dart' as cu;
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:material_ui/material_ui.dart' show Colors, Theme;
+import 'package:material_ui/material_ui.dart' show Theme;
 
 import '../../core/model.dart';
 import '../../features/body.dart';
@@ -14,8 +17,10 @@ import '../apple/glass.dart';
 import '../apple/icons.dart';
 import '../apple/motion.dart';
 import '../apple/tokens.dart';
+import 'native_chrome.dart';
 
-int paneCount(double width) => width < 700
+int paneCount(double width, {double height = double.infinity}) =>
+    height < 500 || width < 700
     ? 1
     : width < 1100
     ? 2
@@ -42,9 +47,9 @@ class IosChromeMetrics extends InheritedWidget {
     if (found != null) return found;
     final mq = MediaQuery.of(context);
     return IosChromeMetrics(
-      topInset: mq.padding.top + AppleSpacing.iosNavRowHeight + 8,
+      topInset: mq.padding.top + AppleSpacing.iosNavRowHeight,
       bottomInset: mq.padding.bottom + AppleSpacing.iosTabBarClearance,
-      panes: paneCount(mq.size.width),
+      panes: paneCount(mq.size.width, height: mq.size.height),
       child: const SizedBox.shrink(),
     );
   }
@@ -70,6 +75,9 @@ class _MobileState extends ConsumerState<AppleMobileShell> {
   Future<void> _transitions = Future.value();
   int _lastTab = 0;
   bool _lastDetail = false;
+  bool _sidebarHidden = false;
+
+  void _toggleSidebar() => setState(() => _sidebarHidden = !_sidebarHidden);
 
   @override
   void initState() {
@@ -107,338 +115,326 @@ class _MobileState extends ConsumerState<AppleMobileShell> {
       });
     }
 
-    final brightness = Theme.of(context).brightness;
-    final dark = brightness == Brightness.dark;
-    final accent = dark ? const Color(0xFF0A84FF) : const Color(0xFF007AFF);
+    final palette = ApplePalette.of(context, desktop: false);
+    // Derive the pane count and keyboard state in the same build as the
+    // model. Deferring navigation to layout can mix two pages' controls
+    // while the keyboard changes the viewport during an ID lookup.
+    final mq = MediaQuery.of(context);
+    final compactHeight = mq.size.height < 500;
+    final panes = paneCount(
+      mq.size.width - mq.padding.horizontal,
+      height: mq.size.height,
+    );
+    final keyboard = mq.viewInsets.bottom > 0;
+    final editing = keyboard && m.tab == 0 && !detail;
+    final hideHeader = editing && mq.size.height - mq.viewInsets.bottom < 230;
+    final large = !detail && !compactHeight;
+    final showTabs = panes == 1 && !keyboard;
+    final titleHeight = hideHeader
+        ? 0.0
+        : large
+        ? AppleSpacing.iosLargeTitleHeight
+        : AppleSpacing.iosNavRowHeight;
+    final top = mq.padding.top + titleHeight;
+    final bottom =
+        mq.padding.bottom + (showTabs ? AppleSpacing.iosTabBarClearance : 16);
 
-    return cu.CupertinoTheme(
-      data: cu.CupertinoThemeData(brightness: brightness, primaryColor: accent),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final panes = paneCount(constraints.maxWidth);
-          final mq = MediaQuery.of(context);
-          final p = ApplePalette.of(context, desktop: false);
-          final keyboardVisible = mq.viewInsets.bottom > 0;
-          final showLargeTitle =
-              m.tab == 0 &&
-              !detail &&
-              panes == 1 &&
-              !keyboardVisible &&
-              mq.size.height > 600;
-          final showTabBar = panes == 1 && !keyboardVisible;
-
-          final navBarHeight =
-              mq.padding.top +
-              AppleSpacing.iosNavRowHeight +
-              (showLargeTitle ? AppleSpacing.iosLargeTitleHeight + 6 : 6);
-          final bottomClearance = showTabBar
-              ? mq.padding.bottom + AppleSpacing.iosTabBarClearance
-              : mq.padding.bottom + 20;
-
-          final mainPane = cu.CupertinoPageScaffold(
-            backgroundColor: p.canvas,
-            child: NotificationListener<ScrollNotification>(
-              onNotification: (notification) {
-                if (notification.depth == 0 &&
-                    notification.metrics.axis == Axis.vertical) {
-                  final next = notification.metrics.pixels.clamp(0.0, 120.0);
-                  if ((next - _scrollOffset.value).abs() > 0.5) {
-                    _scrollOffset.value = next;
+    // Replace the form and its header together, not the native tab bar.
+    // The bar keeps its selection animation and accessibility focus.
+    final page = IosChromeMetrics(
+      key: ValueKey(detail),
+      topInset: top,
+      bottomInset: bottom,
+      panes: panes,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ApplePageEntrance(
+            key: ValueKey(m.tab),
+            detail: detail,
+            desktop: false,
+            child: FeatureBody(m),
+          ),
+          if (!hideHeader)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: _IosHeader(
+                model: m,
+                detail: detail,
+                large: large,
+                height: titleHeight,
+                offset: _scrollOffset,
+                onToggleSidebar: panes > 1 ? _toggleSidebar : null,
+                sidebarHidden: _sidebarHidden,
+                onQr: ref.read(shareProvider).choose,
+              ),
+            ),
+          if (detail && panes == 1)
+            Positioned(
+              left: 0,
+              top: top,
+              bottom: bottom,
+              width: 18,
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onHorizontalDragStart: (_) => _drag = 0,
+                onHorizontalDragUpdate: (event) => _drag += event.delta.dx,
+                onHorizontalDragEnd: (event) {
+                  if (_drag > 75 || (event.primaryVelocity ?? 0) > 400) {
+                    m.back();
                   }
-                }
-                return false;
-              },
-              child: Stack(
-                fit: StackFit.expand,
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+    final mainPane = cu.CupertinoPageScaffold(
+      backgroundColor: palette.canvas,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (event) {
+          if (event.depth == 0 && event.metrics.axis == Axis.vertical) {
+            final next = event.metrics.pixels.clamp(0.0, 64.0);
+            if ((next - _scrollOffset.value).abs() > 0.5) {
+              _scrollOffset.value = next;
+            }
+          }
+          return false;
+        },
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            page,
+            if (showTabs)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: _IosFloatingTabBar(
+                  selectedIndex: m.tab,
+                  activeDownloads: count,
+                  onSelect: m.navigate,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: palette.dark
+          ? SystemUiOverlayStyle.light
+          : SystemUiOverlayStyle.dark,
+      child: cu.CupertinoTheme(
+        data: cu.CupertinoThemeData(
+          brightness: Theme.of(context).brightness,
+          primaryColor: palette.accent,
+        ),
+        // Cupertino controls merge their text with the ambient style. A
+        // MaterialApp without a Material scaffold supplies a debug style.
+        child: DefaultTextStyle(
+          style: AppleTypography.of(context, desktop: false).body,
+          child: ColoredBox(
+            color: palette.canvas,
+            child: SafeArea(
+              top: false,
+              bottom: false,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  IosChromeMetrics(
-                    topInset: navBarHeight,
-                    bottomInset: bottomClearance,
-                    panes: panes,
-                    child: ApplePageEntrance(
-                      key: ValueKey((m.tab, detail)),
-                      detail: detail,
-                      desktop: false,
-                      child: FeatureBody(m),
-                    ),
-                  ),
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: _IosGlassNavBar(
-                      title: m.title,
-                      tab: m.tab,
-                      detail: detail,
-                      showLargeTitle: showLargeTitle,
-                      scrollOffset: _scrollOffset,
-                      onBack: m.back,
-                      onQr: ref.read(shareProvider).choose,
-                      onRefresh: m.reload,
-                    ),
-                  ),
-                  if (panes == 1)
-                    Positioned(
-                      left: AppleSpacing.iosTabBarHorizontalMargin,
-                      right: AppleSpacing.iosTabBarHorizontalMargin,
-                      bottom:
-                          mq.padding.bottom + AppleSpacing.iosTabBarBottomGap,
-                      child: IgnorePointer(
-                        ignoring: !showTabBar,
-                        child: AnimatedSlide(
-                          duration: AppleMotion.duration(
-                            context,
-                            AppleMotion.standard,
-                          ),
-                          curve: AppleMotion.curve,
-                          offset: showTabBar
-                              ? Offset.zero
-                              : const Offset(0, 1.4),
-                          child: AnimatedOpacity(
-                            duration: AppleMotion.duration(
-                              context,
-                              AppleMotion.quick,
-                            ),
-                            opacity: showTabBar ? 1.0 : 0.0,
-                            child: Align(
-                              alignment: Alignment.center,
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 420,
-                                ),
-                                child: _IosFloatingTabBar(
-                                  selectedIndex: m.tab,
-                                  activeDownloads: count,
-                                  onSelect: m.navigate,
-                                ),
-                              ),
-                            ),
+                  if (panes > 1)
+                    _IpadSidebarReveal(
+                      visible: !_sidebarHidden,
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          12,
+                          mq.padding.top + 8,
+                          0,
+                          mq.padding.bottom + 12,
+                        ),
+                        child: SizedBox(
+                          width: AppleSpacing.ipadSidebarWidth,
+                          child: _IpadFloatingSidebar(
+                            model: m,
+                            activeDownloads: count,
                           ),
                         ),
                       ),
                     ),
-                  if (detail && panes == 1)
-                    Positioned(
-                      left: 0,
-                      top: navBarHeight,
-                      bottom: 0,
-                      width: 18,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        onHorizontalDragStart: (_) => _drag = 0,
-                        onHorizontalDragUpdate: (event) =>
-                            _drag += event.delta.dx,
-                        onHorizontalDragEnd: (event) {
-                          if (_drag > 75 ||
-                              (event.primaryVelocity ?? 0) > 400) {
-                            m.back();
-                          }
-                        },
+                  if (panes == 3 && detail && m.hits.isNotEmpty) ...[
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      width: AppleSpacing.ipadResultsWidth,
+                      child: _IpadResultsColumn(
+                        model: m,
+                        topSafe: mq.padding.top,
+                        bottomSafe: mq.padding.bottom,
                       ),
                     ),
+                  ],
+                  Expanded(
+                    key: const ValueKey('ios-main'),
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth:
+                              m.tab == 2 ||
+                                  (m.tab == 0 && !detail && m.hits.isEmpty)
+                              ? 720
+                              : double.infinity,
+                        ),
+                        child: mainPane,
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
-          );
-
-          if (panes == 1) return mainPane;
-
-          return ColoredBox(
-            color: p.canvas,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    12,
-                    mq.padding.top + 12,
-                    0,
-                    mq.padding.bottom + 12,
-                  ),
-                  child: SizedBox(
-                    width: AppleSpacing.ipadSidebarWidth,
-                    child: _IpadFloatingSidebar(
-                      selectedIndex: m.tab,
-                      activeDownloads: count,
-                      onSelect: m.navigate,
-                    ),
-                  ),
-                ),
-                if (panes == 3 && detail) ...[
-                  const SizedBox(width: 10),
-                  SizedBox(
-                    width: AppleSpacing.ipadResultsWidth,
-                    child: _IpadResultsColumn(
-                      model: m,
-                      topSafe: mq.padding.top,
-                      bottomSafe: mq.padding.bottom,
-                    ),
-                  ),
-                ],
-                Expanded(child: mainPane),
-              ],
-            ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }
 }
 
-class _IosGlassNavBar extends StatelessWidget {
-  const _IosGlassNavBar({
-    required this.title,
-    required this.tab,
+/// Content scrolls below the title. Fade its top edge for legibility instead
+/// of sandwiching glass buttons on top of another full-width glass surface.
+class _IosHeader extends StatelessWidget {
+  const _IosHeader({
+    required this.model,
     required this.detail,
-    required this.showLargeTitle,
-    required this.scrollOffset,
-    required this.onBack,
+    required this.large,
+    required this.height,
+    required this.offset,
     required this.onQr,
-    required this.onRefresh,
+    required this.onToggleSidebar,
+    required this.sidebarHidden,
   });
 
-  final String title;
-  final int tab;
-  final bool detail;
-  final bool showLargeTitle;
-  final ValueNotifier<double> scrollOffset;
-  final VoidCallback onBack;
+  final AppModel model;
+  final bool detail, large;
+  final double height;
+  final ValueListenable<double> offset;
   final VoidCallback onQr;
-  final VoidCallback onRefresh;
+  final VoidCallback? onToggleSidebar;
+  final bool sidebarHidden;
 
   @override
   Widget build(BuildContext context) {
     final p = ApplePalette.of(context, desktop: false);
     final t = AppleTypography.of(context, desktop: false);
-    final topSafe = MediaQuery.paddingOf(context).top;
-
+    final safe = MediaQuery.paddingOf(context).top;
+    final isSearch = model.tab == 0;
+    final leading = <Widget>[
+      if (onToggleSidebar != null)
+        IosNavigationButton(
+          symbol: 'sidebar.left',
+          icon: AppleIcons.sidebar,
+          label: sidebarHidden ? '显示侧栏' : '隐藏侧栏',
+          onPressed: onToggleSidebar!,
+        ),
+      if (detail)
+        IosNavigationButton(
+          symbol: 'chevron.backward',
+          icon: AppleIcons.back,
+          label: '返回',
+          onPressed: model.back,
+        ),
+    ];
+    // A floating iPad number pad does not change the bottom inset. Focus,
+    // not viewport geometry, tells us when to offer the dismiss action.
+    final trailing = !isSearch
+        ? null
+        : detail
+        ? IosNavigationButton(
+            symbol: 'arrow.clockwise',
+            icon: AppleIcons.refresh,
+            label: '刷新',
+            onPressed: model.reload,
+          )
+        : ListenableBuilder(
+            listenable: model.focus,
+            builder: (_, _) => model.focus.hasFocus
+                ? IosNavigationButton(
+                    symbol: 'keyboard.chevron.compact.down',
+                    icon: cu.CupertinoIcons.keyboard_chevron_compact_down,
+                    label: '收起键盘',
+                    onPressed: model.focus.unfocus,
+                  )
+                : IosNavigationButton(
+                    symbol: 'qrcode',
+                    icon: AppleIcons.qrCode,
+                    label: '识别二维码',
+                    onPressed: onQr,
+                  ),
+          );
     return ValueListenableBuilder<double>(
-      valueListenable: scrollOffset,
-      builder: (context, offset, _) {
-        final collapse = showLargeTitle ? (offset / 44.0).clamp(0.0, 1.0) : 1.0;
-        final largeOpacity = (1.0 - collapse * 1.4).clamp(0.0, 1.0);
-        final inlineOpacity = showLargeTitle
-            ? ((collapse - 0.35) / 0.65).clamp(0.0, 1.0)
-            : 1.0;
-        final showGlassBacking = offset > 4 || !showLargeTitle;
-
-        final trailing = tab == 0
-            ? LiquidGlassCapsule(
-                desktop: false,
-                height: 36,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: LiquidGlassIconButton(
-                  icon: detail ? AppleIcons.refresh : AppleIcons.qrCode,
-                  tooltip: detail ? '刷新' : '识别二维码',
-                  size: 30,
-                  iconSize: 18,
-                  desktop: false,
-                  onPressed: detail ? onRefresh : onQr,
-                ),
-              )
-            : null;
-
-        final barContent = Padding(
-          padding: EdgeInsets.fromLTRB(16, topSafe, 16, 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                height: AppleSpacing.iosNavRowHeight,
-                child: Row(
-                  children: [
-                    AppleToolbarSwitcher(
-                      child: detail
-                          ? Padding(
-                              key: const ValueKey('ios-back'),
-                              padding: const EdgeInsets.only(right: 8),
-                              child: LiquidGlassIconButton(
-                                icon: AppleIcons.back,
-                                tooltip: '返回',
-                                size: 36,
-                                iconSize: 20,
-                                standalone: true,
-                                desktop: false,
-                                onPressed: onBack,
-                              ),
-                            )
-                          : const SizedBox.shrink(key: ValueKey('ios-no-back')),
-                    ),
-                    Expanded(
-                      child: Opacity(
-                        opacity: inlineOpacity,
-                        child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: t.headline.copyWith(fontSize: 17),
-                        ),
-                      ),
-                    ),
-                    AnimatedSize(
-                      duration: AppleMotion.duration(
-                        context,
-                        AppleMotion.standard,
-                      ),
-                      curve: AppleMotion.curve,
-                      child: AppleToolbarSwitcher(
-                        child: trailing == null
-                            ? const SizedBox.shrink(
-                                key: ValueKey('ios-no-trailing'),
-                              )
-                            : Padding(
-                                key: ValueKey(tab),
-                                padding: const EdgeInsets.only(left: 8),
-                                child: trailing,
-                              ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (showLargeTitle)
-                ClipRect(
-                  child: SizedBox(
-                    height: AppleSpacing.iosLargeTitleHeight * (1.0 - collapse),
-                    child: OverflowBox(
-                      alignment: Alignment.topLeft,
-                      maxHeight: AppleSpacing.iosLargeTitleHeight,
-                      child: Opacity(
-                        opacity: largeOpacity,
-                        child: Text(
-                          title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: t.largeTitle,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
+      valueListenable: offset,
+      builder: (context, pixels, _) {
+        final fraction = large ? (pixels / 44).clamp(0.0, 1.0) : 1.0;
+        final rowHeight =
+            height - (height - AppleSpacing.iosNavRowHeight) * fraction;
+        final left = leading.length * 52.0;
+        final right = trailing == null ? 0.0 : 52.0;
+        final centered = math.max(left, right);
+        return DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                p.canvas,
+                p.canvas.withValues(alpha: 0.96),
+                p.canvas.withValues(alpha: 0),
+              ],
+              stops: const [0, 0.77, 1],
+            ),
           ),
-        );
-
-        if (!showGlassBacking) return barContent;
-        return LiquidGlassSurface(
-          radius: 0,
-          border: false,
-          shadow: false,
-          blurSigma: 22,
-          desktop: false,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(
-                  color: p.separator.withValues(
-                    alpha: (offset / 20.0).clamp(0.0, 1.0),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(20, safe, 20, 8),
+            child: SizedBox(
+              height: rowHeight,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.only(
+                      left: left + (centered - left) * fraction,
+                      right: right + (centered - right) * fraction,
+                    ),
+                    child: Align(
+                      alignment: Alignment.lerp(
+                        Alignment.centerLeft,
+                        Alignment.center,
+                        fraction,
+                      )!,
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          model.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textScaler: MediaQuery.textScalerOf(context)
+                              .clamp(maxScaleFactor: 1.35),
+                          style: TextStyle.lerp(
+                            t.largeTitle,
+                            t.headline,
+                            fraction,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                  width: 0.5,
-                ),
+                  Row(
+                    spacing: 8,
+                    children: [...leading, const Spacer(), ?trailing],
+                  ),
+                ],
               ),
             ),
-            child: barContent,
           ),
         );
       },
@@ -459,6 +455,22 @@ class _IosFloatingTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final safe = MediaQuery.paddingOf(context).bottom;
+    if (Platform.isIOS) {
+      return SizedBox(
+        height: safe + AppleSpacing.iosTabBarHeight,
+        child: IosChromeView(
+          options: {
+            'kind': 'tabs',
+            'selection': selectedIndex,
+            'downloads': activeDownloads,
+          },
+          onActivate: (index) {
+            if (index != null && index >= 0 && index < 3) onSelect(index);
+          },
+        ),
+      );
+    }
     final p = ApplePalette.of(context, desktop: false);
     final t = AppleTypography.of(context, desktop: false);
     final items = [
@@ -466,146 +478,219 @@ class _IosFloatingTabBar extends StatelessWidget {
       (AppleIcons.downloads, AppleIcons.downloadsFilled, '下载'),
       (AppleIcons.settings, AppleIcons.settingsFilled, '设置'),
     ];
-    final innerRadius = concentricRadius(AppleRadii.iosTabBar, 5);
-
-    return SizedBox(
-      height: AppleSpacing.iosTabBarHeight,
-      child: LiquidGlassSurface(
-        radius: AppleRadii.iosTabBar,
-        desktop: false,
-        blurSigma: 28,
-        padding: const EdgeInsets.all(5),
-        child: Row(
-          children: [
-            for (int i = 0; i < items.length; i++)
-              Expanded(
-                child: Semantics(
-                  selected: i == selectedIndex,
-                  button: true,
-                  label: i == 1 && activeDownloads > 0
-                      ? '下载，$activeDownloads 项进行中'
-                      : items[i].$3,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => onSelect(i),
-                    child: AnimatedContainer(
-                      duration: MediaQuery.disableAnimationsOf(context)
-                          ? Duration.zero
-                          : const Duration(milliseconds: 200),
-                      curve: Curves.easeOutCubic,
-                      decoration: BoxDecoration(
-                        color: i == selectedIndex
-                            ? p.selectionPill
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(innerRadius),
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              Icon(
-                                i == selectedIndex ? items[i].$2 : items[i].$1,
-                                size: 22,
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppleSpacing.iosTabBarHorizontalMargin,
+        0,
+        AppleSpacing.iosTabBarHorizontalMargin,
+        safe + AppleSpacing.iosTabBarBottomGap,
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SizedBox(
+            height: AppleSpacing.iosTabBarHeight,
+            child: LiquidGlassSurface(
+              radius: AppleRadii.iosTabBar,
+              desktop: false,
+              blurSigma: 28,
+              padding: const EdgeInsets.all(5),
+              child: IosSelectionTrack(
+                index: selectedIndex,
+                color: p.selectionPill,
+                children: [
+                  for (int i = 0; i < items.length; i++)
+                    Semantics(
+                      identifier:
+                          'ios.tabs.${const ['search', 'downloads', 'settings'][i]}',
+                      excludeSemantics: true,
+                      onTap: () => onSelect(i),
+                      selected: i == selectedIndex,
+                      button: true,
+                      label: i == 1 && activeDownloads > 0
+                          ? '下载，$activeDownloads 项进行中'
+                          : items[i].$3,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => onSelect(i),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                Icon(
+                                  i == selectedIndex
+                                      ? items[i].$2
+                                      : items[i].$1,
+                                  size: 22,
+                                  color: i == selectedIndex
+                                      ? p.accent
+                                      : p.label,
+                                ),
+                                if (i == 1 && activeDownloads > 0)
+                                  Positioned(
+                                    right: -11,
+                                    top: -5,
+                                    child: AppleBadge(
+                                      count: activeDownloads,
+                                      compact: true,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              items[i].$3,
+                              textScaler: MediaQuery.textScalerOf(context)
+                                  .clamp(maxScaleFactor: 1.4),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.caption.copyWith(
+                                fontSize: 10.5,
+                                fontWeight: i == selectedIndex
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
                                 color: i == selectedIndex ? p.accent : p.label,
                               ),
-                              if (i == 1 && activeDownloads > 0)
-                                Positioned(
-                                  right: -11,
-                                  top: -5,
-                                  child: AppleBadge(
-                                    count: activeDownloads,
-                                    compact: true,
-                                  ),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            items[i].$3,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.caption.copyWith(
-                              fontSize: 10.5,
-                              fontWeight: i == selectedIndex
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
-                              color: i == selectedIndex ? p.accent : p.label,
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                ),
+                ],
               ),
-          ],
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
+/// The contents retain their full width while the trailing edge follows the
+/// main pane. This avoids reflowing labels and recreating UIKit on reversal.
+class _IpadSidebarReveal extends StatelessWidget {
+  const _IpadSidebarReveal({required this.visible, required this.child});
+
+  final bool visible;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween<double>(end: visible ? 1 : 0),
+    duration: AppleMotion.duration(context, const Duration(milliseconds: 320)),
+    curve: Curves.easeInOut,
+    child: ExcludeSemantics(
+      excluding: !visible,
+      child: IgnorePointer(ignoring: !visible, child: child),
+    ),
+    builder: (context, fraction, child) => Offstage(
+      offstage: fraction == 0,
+      child: ClipRect(
+        clipBehavior: fraction == 1 ? Clip.none : Clip.hardEdge,
+        child: Align(
+          key: const ValueKey('ios-sidebar-reveal'),
+          alignment: AlignmentDirectional.centerEnd,
+          widthFactor: fraction,
+          child: child,
+        ),
+      ),
+    ),
+  );
+}
+
 class _IpadFloatingSidebar extends StatelessWidget {
   const _IpadFloatingSidebar({
-    required this.selectedIndex,
+    required this.model,
     required this.activeDownloads,
-    required this.onSelect,
   });
 
-  final int selectedIndex;
+  final AppModel model;
   final int activeDownloads;
-  final ValueChanged<int> onSelect;
 
   @override
   Widget build(BuildContext context) {
     final p = ApplePalette.of(context, desktop: false);
     final t = AppleTypography.of(context, desktop: false);
-    final items = [
-      (AppleIcons.search, '搜索'),
-      (AppleIcons.downloads, '下载'),
-      (AppleIcons.settings, '设置'),
-    ];
-    final rowRadius = BorderRadius.circular(concentricRadius(20, 8));
-
-    return LiquidGlassSurface(
-      radius: 20,
-      desktop: false,
-      blurSigma: 26,
-      padding: const EdgeInsets.fromLTRB(12, 18, 12, 12),
+    return IosGlassGroup(
+      radius: 26,
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 14),
-            child: Text('资料库', style: t.title.copyWith(fontSize: 22)),
-          ),
-          for (int i = 0; i < 2; i++) ...[
-            _IpadSidebarRow(
-              icon: items[i].$1,
-              label: items[i].$2,
-              selected: selectedIndex == i,
-              badgeCount: i == 1 ? activeDownloads : 0,
-              radius: rowRadius,
-              onTap: () => onSelect(i),
-            ),
-            const SizedBox(height: 4),
-          ],
-          const Spacer(),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 6),
-            child: ColoredBox(
-              color: p.separator,
-              child: const SizedBox(height: 0.6),
+            padding: const EdgeInsets.fromLTRB(12, 5, 8, 20),
+            child: Semantics(
+              header: true,
+              child: Text(
+                '资料库',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.title.copyWith(fontSize: 24),
+              ),
             ),
           ),
-          _IpadSidebarRow(
-            icon: items[2].$1,
-            label: items[2].$2,
-            selected: selectedIndex == 2,
-            radius: rowRadius,
-            onTap: () => onSelect(2),
+          Expanded(
+            child: ListView(
+              padding: EdgeInsets.zero,
+              children: [
+                SizedBox(
+                  height:
+                      3 *
+                      math.max(
+                        52.0,
+                        MediaQuery.textScalerOf(context).scale(17) * 1.32 + 24,
+                      ),
+                  child: IosSelectionTrack(
+                    index: model.tab,
+                    axis: Axis.vertical,
+                    color: p.selectionPill,
+                    children: [
+                      _IpadSidebarRow(
+                        id: 'search',
+                        icon: AppleIcons.search,
+                        label: '搜索',
+                        selected: model.tab == 0,
+                        onTap: () => model.navigate(0),
+                      ),
+                      _IpadSidebarRow(
+                        id: 'downloads',
+                        icon: AppleIcons.downloads,
+                        label: '下载',
+                        selected: model.tab == 1,
+                        badgeCount: activeDownloads,
+                        onTap: () => model.navigate(1),
+                      ),
+                      _IpadSidebarRow(
+                        id: 'settings',
+                        icon: AppleIcons.settings,
+                        label: '设置',
+                        selected: model.tab == 2,
+                        onTap: () => model.navigate(2),
+                      ),
+                    ],
+                  ),
+                ),
+                if (model.recent.isNotEmpty) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 24, 8, 6),
+                    child: Text(
+                      '最近搜索',
+                      style: t.footnote.copyWith(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  for (final (mode, text) in model.recent)
+                    _IpadSidebarRow(
+                      icon: AppleIcons.clock,
+                      label: text,
+                      selected: false,
+                      onTap: () =>
+                          model.changeMode(mode, text: text, submit: true),
+                    ),
+                ],
+              ],
+            ),
           ),
         ],
       ),
@@ -618,7 +703,7 @@ class _IpadSidebarRow extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.selected,
-    required this.radius,
+    this.id,
     required this.onTap,
     this.badgeCount = 0,
   });
@@ -626,7 +711,7 @@ class _IpadSidebarRow extends StatelessWidget {
   final IconData icon;
   final String label;
   final bool selected;
-  final BorderRadius radius;
+  final String? id;
   final VoidCallback onTap;
   final int badgeCount;
 
@@ -635,18 +720,24 @@ class _IpadSidebarRow extends StatelessWidget {
     final p = ApplePalette.of(context, desktop: false);
     final t = AppleTypography.of(context, desktop: false);
     return Semantics(
+      identifier: id == null ? null : 'ios.tabs.$id',
       selected: selected,
       button: true,
+      excludeSemantics: true,
+      onTap: onTap,
       label: badgeCount > 0 ? '$label，$badgeCount 项进行中' : label,
       child: AppleHoverRow(
-        selected: selected,
-        borderRadius: radius,
+        borderRadius: BorderRadius.circular(AppleRadii.capsule),
         desktop: false,
         onTap: onTap,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         child: Row(
           children: [
-            Icon(icon, size: 19, color: selected ? p.accent : p.label),
+            Icon(
+              icon,
+              size: 23,
+              color: id == null ? p.secondaryLabel : p.accent,
+            ),
             const SizedBox(width: 11),
             Expanded(
               child: Text(
@@ -654,7 +745,8 @@ class _IpadSidebarRow extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: t.subheadline.copyWith(
-                  fontSize: 16,
+                  fontSize: 17,
+                  color: selected ? p.accent : p.label,
                   fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                 ),
               ),

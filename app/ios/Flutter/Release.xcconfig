@@ -1,7 +1,2 @@
 #include "Generated.xcconfig"
-
-BRIDGE = device
-BRIDGE[sdk=iphonesimulator*] = simulator
-OTHER_LDFLAGS = $(inherited) -force_load "$(PROJECT_DIR)/$(BRIDGE).a" -framework Security -framework SystemConfiguration -framework CoreFoundation -lc++ -lz
-DEAD_CODE_STRIPPING = NO
-STRIP_INSTALLED_PRODUCT = NO
+#include "Bridge.xcconfig"

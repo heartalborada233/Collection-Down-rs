@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' show max;
 import 'dart:ui' as ui;
 
+import 'package:cupertino_ui/cupertino_ui.dart' as cu;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
@@ -15,6 +16,7 @@ import '../core/model.dart';
 import 'video_sources.dart';
 import '../platforms/controls.dart';
 import '../platforms/ios/views.dart' show IosPreviewWindow;
+import '../platforms/ios/video.dart';
 import '../platforms/macos/views.dart' show MacPreviewWindow;
 import '../platforms/windows/preview.dart' as desktop;
 import '../platforms/windows/dialog.dart';
@@ -236,6 +238,7 @@ class _Viewer extends StatefulWidget {
 class _ViewerState extends State<_Viewer> {
   static int _tokenCounter = 0;
   final token = ++_tokenCounter;
+  api.PreviewView? nativeVideo;
   Player? player;
   VideoController? controller;
   StreamSubscription<String>? errors;
@@ -308,34 +311,11 @@ class _ViewerState extends State<_Viewer> {
       }
       if (!mounted) return;
       if (videoTypes.contains(ext)) {
-        final client = Player();
-        player = client;
-        controller = VideoController(
-          client,
-          configuration: Platform.isAndroid
-              ? const VideoControllerConfiguration(
-                  vo: 'mediacodec_embed',
-                  hwdec: 'mediacodec',
-                )
-              : const VideoControllerConfiguration(),
-        );
-        // The Windows renderer must have a real texture before attempting URLs.
-        // Failure to initialize it cannot be fixed by trying a mirror.
-        setState(() {});
-        if (Platform.isWindows) {
-          await controller!.platform.future.timeout(
-            const Duration(seconds: 15),
-          );
-          if (!mounted) return;
+        if (Platform.isIOS && ext != '.webm') {
+          setState(() => nativeVideo = view);
+        } else {
+          await openMediaKit(view);
         }
-        sources = VideoSources(
-          view,
-          refresh: widget.local == null ? () => network(true) : null,
-        );
-        errors = client.stream.error.listen((_) {
-          if (mounted && error == null) unawaited(playNext());
-        });
-        await playNext();
       } else {
         if (ext == '.png' || ext == '.apng') {
           animated = await api.openAnimation(path: view.location, token: token);
@@ -346,6 +326,46 @@ class _ViewerState extends State<_Viewer> {
         }
         if (mounted) setState(() => path = view.location);
       }
+    } catch (e) {
+      if (mounted) setState(() => error = readable(e));
+    }
+  }
+
+  Future<void> openMediaKit(api.PreviewView view) async {
+    if (!mounted || player != null) return;
+    try {
+      nativeVideo = null;
+      final client = Player();
+      player = client;
+      controller = VideoController(
+        client,
+        configuration: Platform.isAndroid
+            ? const VideoControllerConfiguration(
+                vo: 'mediacodec_embed',
+                hwdec: 'mediacodec',
+              )
+            : const VideoControllerConfiguration(),
+      );
+      // The Windows renderer must have a real texture before attempting URLs.
+      // Failure to initialize it cannot be fixed by trying a mirror.
+      setState(() {});
+      if (Platform.isWindows) {
+        await controller!.platform.future.timeout(const Duration(seconds: 15));
+        if (!mounted) return;
+      }
+      sources = VideoSources(
+        view,
+        refresh: widget.local == null ? () => network(true) : null,
+      );
+      errors = client.stream.error.listen((message) {
+        // libmpv can continue rendering video without an audio output.
+        if (Platform.isIOS &&
+            message.contains('Could not open/initialize audio device')) {
+          return;
+        }
+        if (mounted && error == null) unawaited(playNext());
+      });
+      await playNext();
     } catch (e) {
       if (mounted) setState(() => error = readable(e));
     }
@@ -394,6 +414,10 @@ class _ViewerState extends State<_Viewer> {
         ),
       );
     }
+    final native = nativeVideo;
+    if (native != null) {
+      return IosVideo(native, onFailed: () => openMediaKit(native));
+    }
     if (controller != null) {
       return win
           ? Video(
@@ -411,6 +435,11 @@ class _ViewerState extends State<_Viewer> {
     }
     if (path == null) {
       if (win) return const Center(child: Waiting('正在加载预览…'));
+      if (applePhone(context)) {
+        return const Center(
+          child: cu.CupertinoActivityIndicator(radius: 14, color: Colors.white),
+        );
+      }
       return const Center(
         child: CircularProgressIndicator(color: Colors.white),
       );
