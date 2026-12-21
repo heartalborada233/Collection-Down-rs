@@ -18,6 +18,14 @@ Flutter 负责视图和交互，Rust 负责收藏集与装扮查询、下载、�
 - Apple 和 Linux 脚本从仓库根目录运行，先在 app 目录执行 flutter pub get --enforce-lockfile。Apple 构建需要 macOS 和 Xcode，播放器库的 SwiftPM 包必须和视频插件配套，避免只链接空实现。Linux 脚本面向 Ubuntu CI，会通过 sudo 安装构建依赖。
 - 发布前手工检查 Apple 真机前后台恢复与文件导出、macOS 双架构启动、Linux Wayland 和 X11 下的播放及目录选择。
 
+## 版本号与更新验收
+
+- 图形版以 `app/pubspec.yaml` 为准，终端版使用 `crates/tui/Cargo.toml` 的包版本。发布前同步修改两处，递增图形版构建号，并更新 Cargo.lock。示例：图形版 `0.2.0-rc.1+7`、终端版 `0.2.0-rc.1`、Git 标签 `v0.2.0-rc.1`。发布和比较保留预发布后缀，不使用应用桥接库版本或系统数字版本。
+- 各图形版打包脚本共用 `scripts/stage-release.py --gui-version`。请让 Windows 上的 `python` 和其他平台的 `python3` 指向 Python 3。发布汇总和下列校验使用 Python 3.11+。标签触发的工作流先检查版本一致，再运行测试及各端打包。预发布草稿会标为 Pre-release，仍需维护者确认发布。
+- 从仓库根目录执行 `python3 scripts/stage-release.py --check-tag v0.1.0`（替换为实际标签）、`python3 scripts/test-release.py -v` 和 `cargo test --workspace --locked update`。在 app 目录执行 `flutter test test/updates_test.dart`。这些测试不推送标签或发布附件。附件名变更时同步更新 `crates/core/src/updates/releases.rs` 中的目标表。
+- 图形版首帧后、终端版交互会话启动时检查更新。桌面共享配置目录下的 `updates/state.json`，移动端使用应用私有目录。配置损坏时自动联网会暂停。关闭客户端，先备份并移走该文件即可重置更新偏好和缓存，不影响下载任务。原生 iOS 界面测试通过 `COLLECTION_DOWN_NO_AUTO_CHECK=1` 禁用启动联网。
+- 发布后用旧版分别核对图形版、终端版的版本号、日志与实际下载链接。Windows 的 `--ui=macos` 等仅预览界面，不改变附件选择。iOS 真机未签名包与模拟器包不可混用。
+
 ## 从源码构建
 
 ### macOS

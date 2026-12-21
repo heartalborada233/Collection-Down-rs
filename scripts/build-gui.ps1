@@ -13,8 +13,9 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $dist = Join-Path $root "dist"
 $app = Join-Path $root "app"
-$version = (Select-String -LiteralPath (Join-Path $app "pubspec.yaml") -Pattern '^version:\s+([0-9.]+)').Matches[0].Groups[1].Value
-if (!$version) { throw "Missing app version" }
+$version = & python "$PSScriptRoot/stage-release.py" --gui-version
+if ($LASTEXITCODE -ne 0 -or !$version) { throw "Missing or invalid app version" }
+$numericVersion = $version.Split('-')[0]
 $base = "Collection-Down-$version"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [void][System.IO.Directory]::CreateDirectory($dist)
@@ -68,7 +69,7 @@ try {
         # Flutter reuses the install directory. Do not ship stale ANGLE libraries.
         $runner = Join-Path $app "build\windows\$WindowsArch\runner\Release"
         if (Test-Path -LiteralPath $runner) { Remove-Item -LiteralPath $runner -Force -Recurse }
-        Invoke-CollectionFlutter -FlutterArgs @("build","windows","--release","--no-pub")
+        Invoke-CollectionFlutter -FlutterArgs @("build","windows","--release","--no-pub","--build-name=$numericVersion")
         & "$PSScriptRoot/check-windows-package.ps1" -Directory $runner -Arch $WindowsArch
         $zip = Join-Path $dist "$base-windows-$WindowsArch.zip"
         $tmp = Join-Path $dist ([System.IO.Path]::GetRandomFileName())

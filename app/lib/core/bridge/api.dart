@@ -7,7 +7,7 @@ import 'frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `from`
 
 Future<Preferences> initialize({
   required String data,
@@ -86,6 +86,21 @@ Future<AnimationFrame> nextFrame({required int token}) =>
 
 Future<void> closeAnimation({required int token}) =>
     RustLib.instance.api.crateApiCloseAnimation(token: token);
+
+Future<UpdateView> getUpdateState() =>
+    RustLib.instance.api.crateApiGetUpdateState();
+
+Future<UpdateView> setUpdatePreferences({bool? automatic, bool? prereleases}) =>
+    RustLib.instance.api.crateApiSetUpdatePreferences(
+      automatic: automatic,
+      prereleases: prereleases,
+    );
+
+Future<UpdateView> checkUpdates({required bool manual}) =>
+    RustLib.instance.api.crateApiCheckUpdates(manual: manual);
+
+Future<UpdateView> skipUpdate({required String version}) =>
+    RustLib.instance.api.crateApiSkipUpdate(version: version);
 
 class AnimationFrame {
   final int width;
@@ -206,6 +221,24 @@ class CatalogView {
           warnings == other.warnings;
 }
 
+class DownloadLink {
+  final String name;
+  final String url;
+
+  const DownloadLink({required this.name, required this.url});
+
+  @override
+  int get hashCode => name.hashCode ^ url.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DownloadLink &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          url == other.url;
+}
+
 class DownloadPlan {
   final Uint32List counts;
   final String directory;
@@ -293,6 +326,34 @@ class PreviewView {
           location == other.location &&
           mirrors == other.mirrors &&
           agent == other.agent;
+}
+
+class ReleaseView {
+  final String version;
+  final String notes;
+  final String url;
+  final List<DownloadLink> downloads;
+
+  const ReleaseView({
+    required this.version,
+    required this.notes,
+    required this.url,
+    required this.downloads,
+  });
+
+  @override
+  int get hashCode =>
+      version.hashCode ^ notes.hashCode ^ url.hashCode ^ downloads.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ReleaseView &&
+          runtimeType == other.runtimeType &&
+          version == other.version &&
+          notes == other.notes &&
+          url == other.url &&
+          downloads == other.downloads;
 }
 
 class ResourceView {
@@ -427,4 +488,47 @@ class TaskView {
           frame == other.frame &&
           frames == other.frames &&
           fraction == other.fraction;
+}
+
+class UpdateView {
+  final String current;
+  final bool automatic;
+  final bool prereleases;
+  final String lastChecked;
+  final String status;
+  final bool notify;
+  final ReleaseView? release;
+
+  const UpdateView({
+    required this.current,
+    required this.automatic,
+    required this.prereleases,
+    required this.lastChecked,
+    required this.status,
+    required this.notify,
+    this.release,
+  });
+
+  @override
+  int get hashCode =>
+      current.hashCode ^
+      automatic.hashCode ^
+      prereleases.hashCode ^
+      lastChecked.hashCode ^
+      status.hashCode ^
+      notify.hashCode ^
+      release.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UpdateView &&
+          runtimeType == other.runtimeType &&
+          current == other.current &&
+          automatic == other.automatic &&
+          prereleases == other.prereleases &&
+          lastChecked == other.lastChecked &&
+          status == other.status &&
+          notify == other.notify &&
+          release == other.release;
 }

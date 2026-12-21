@@ -47,6 +47,7 @@ pub(crate) struct Backend {
     pub events: watch::Sender<Vec<TaskView>>,
     pub wake: Notify,
     pub config: PathBuf,
+    pub updates: collection_core::updates::Service,
     pub theme: SyncMutex<String>,
     pub warning: String,
     pub mobile: bool,
@@ -101,6 +102,11 @@ pub(crate) fn bootstrap(
     let events = watch::channel(views(manager.snapshots())).0;
     let previews = Previews::new(data.join("previews"))?;
     let state = Backend {
+        updates: collection_core::updates::Service::new(
+            &config,
+            collection_core::updates::Client::Gui,
+            env!("COLLECTION_APP_VERSION"),
+        )?,
         data,
         config,
         downloads: Mutex::new(manager),

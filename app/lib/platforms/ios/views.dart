@@ -11,6 +11,7 @@ import '../../core/bridge/api.dart' as api;
 import '../../core/model.dart';
 import '../../features/preview.dart' show previewTypes, showPreview, videoTypes;
 import '../../features/settings_controller.dart';
+import '../../features/updates.dart';
 import '../../features/task_actions.dart';
 import '../../features/download_file_info.dart';
 import '../../features/task_groups.dart';
@@ -1924,11 +1925,7 @@ class IosSettingsView extends ConsumerWidget {
             note: controller.cacheSize,
           ),
         ]),
-        Text(
-          'Collection Down  ·  0.1.0',
-          textAlign: TextAlign.center,
-          style: t.footnote,
-        ),
+        group('关于与更新', [const UpdateSettings()]),
       ],
     );
   }

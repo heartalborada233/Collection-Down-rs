@@ -20,6 +20,8 @@ import 'package:media_kit/media_kit.dart';
 import 'core/bridge/frb_generated.dart';
 import 'core/bridge/api.dart' as api;
 import 'core/model.dart';
+import 'features/update_controller.dart';
+import 'features/updates.dart';
 import 'platforms/windows/shell.dart';
 import 'platforms/windows/playback_check.dart';
 import 'platforms/windows/focus_cues.dart';
@@ -196,6 +198,7 @@ class _CollectionAppState extends ConsumerState<CollectionApp> {
       }
       final m = ref.read(appProvider);
       if (widget.queue) m.navigate(1);
+      unawaited(ref.read(updatesProvider).start());
       if (m.settings.warning.isNotEmpty) {
         m.tell(m.settings.warning, failed: true);
       }
@@ -315,10 +318,12 @@ class _CollectionAppState extends ConsumerState<CollectionApp> {
             ),
           );
         },
-        home: WindowsShell(
-          key: shell,
-          system: widget.system,
-          framed: widget.framed,
+        home: UpdateHost(
+          child: WindowsShell(
+            key: shell,
+            system: widget.system,
+            framed: widget.framed,
+          ),
         ),
       );
     }
@@ -443,14 +448,16 @@ class _CollectionAppState extends ConsumerState<CollectionApp> {
                 return content;
               }
             : null,
-        home: switch (target) {
-          TargetPlatform.macOS => MacShell(
-            nativeWindow: widget.system && Platform.isMacOS,
-          ),
-          TargetPlatform.iOS => const AppleMobileShell(),
-          TargetPlatform.linux => const BreezeShell(),
-          _ => const AndroidShell(),
-        },
+        home: UpdateHost(
+          child: switch (target) {
+            TargetPlatform.macOS => MacShell(
+              nativeWindow: widget.system && Platform.isMacOS,
+            ),
+            TargetPlatform.iOS => const AppleMobileShell(),
+            TargetPlatform.linux => const BreezeShell(),
+            _ => const AndroidShell(),
+          },
+        ),
       );
     }
 

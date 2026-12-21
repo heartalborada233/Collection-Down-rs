@@ -10,6 +10,7 @@ final class RunnerUITests: XCTestCase {
     continueAfterFailure = false
     XCUIDevice.shared.orientation = .portrait
     app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+    app.launchEnvironment["COLLECTION_DOWN_NO_AUTO_CHECK"] = "1"
     app.launch()
     XCTAssertTrue(app.segmentedControls.firstMatch.waitForExistence(timeout: 20))
   }
@@ -106,18 +107,64 @@ final class RunnerUITests: XCTestCase {
     XCTAssertTrue(button("ios.tabs.search").waitForExistence(timeout: 4))
   }
 
-  func testSettingsAndAppearance() {
+  private func openSettings() {
     launch()
-    tap(button("ios.tabs.settings"))
+    let settings = button("ios.tabs.settings")
+    tap(settings)
+    // A cold simulator can expose UIKit tabs before Flutter has mounted the page.
+    let systemTheme = app.segmentedControls.firstMatch.buttons["系统"]
+    if !systemTheme.waitForExistence(timeout: 2) { tap(settings) }
+    XCTAssertTrue(systemTheme.waitForExistence(timeout: 4))
+  }
+
+  func testGitHubUpdateSettings() {
+    openSettings()
+    let github = labeled("GitHub 主页")
+    for _ in 0..<4 {
+      if github.exists && github.isHittable { break }
+      app.swipeUp()
+    }
+    XCTAssertTrue(github.waitForExistence(timeout: 6))
+    XCTAssertTrue(github.isHittable)
+    XCTAssertTrue(labeled("检查更新").exists)
+    XCTAssertTrue(labeled("问题反馈").exists)
+    XCTAssertTrue(labeled("版本发布").exists)
+    XCTAssertTrue(labeled("启动时自动检查更新").exists)
+    let preview = labeled("接收预发布版")
+    let original = labeled("仅正式版").exists
+    tap(preview)
+    XCTAssertTrue(labeled(original ? "正式版和预发布版" : "仅正式版").waitForExistence(timeout: 4))
+    tap(preview)
+    XCTAssertTrue(labeled(original ? "仅正式版" : "正式版和预发布版").waitForExistence(timeout: 4))
+    capture("github-update-settings")
+  }
+
+  func testSettingsAndAppearance() {
+    openSettings()
     let themes = app.segmentedControls.firstMatch.buttons
-    XCTAssertTrue(themes["系统"].waitForExistence(timeout: 4))
+    func selectTheme(_ name: String) {
+      let segment = themes[name]
+      XCTAssertTrue(segment.waitForExistence(timeout: 4))
+      XCTAssertTrue(segment.isEnabled)
+      if segment.isHittable {
+        segment.tap()
+      } else {
+        // In a scrollable Flutter list XCTest can report a visible UIKit
+        // segment as non-hittable. Tap its actual frame and verify selection.
+        let frame = segment.frame
+        XCTAssertFalse(frame.isEmpty)
+        XCTAssertTrue(app.frame.contains(frame))
+        app.coordinate(withNormalizedOffset: .zero)
+          .withOffset(CGVector(dx: frame.midX - app.frame.minX, dy: frame.midY - app.frame.minY)).tap()
+      }
+      XCTAssertTrue(segment.isSelected)
+    }
     let original = ["系统", "浅色", "深色"].first { themes[$0].isSelected }
     defer {
-      if let original, !themes[original].isSelected { themes[original].tap() }
+      if let original, !themes[original].isSelected { selectTheme(original) }
     }
     capture("06-settings")
-    tap(themes["深色"])
-    XCTAssertTrue(themes["深色"].isSelected)
+    selectTheme("深色")
     let overwrite = app.switches["覆盖已有文件"]
     let before = overwrite.value as? String
     tap(overwrite)
@@ -125,8 +172,7 @@ final class RunnerUITests: XCTestCase {
     tap(overwrite)
     XCTAssertEqual(overwrite.value as? String, before)
     capture("07-settings-dark")
-    tap(themes["浅色"])
-    XCTAssertTrue(themes["浅色"].isSelected)
+    selectTheme("浅色")
     XCTAssertTrue(button("ios.tabs.settings").isSelected)
   }
 

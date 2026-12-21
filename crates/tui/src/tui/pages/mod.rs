@@ -2,6 +2,7 @@ pub mod detail;
 pub mod downloads;
 pub mod search;
 pub mod settings;
+pub mod updates;
 
 use super::{
     app::{App, Modal, Page, Status},
@@ -41,7 +42,11 @@ impl App {
         } else {
             2
         };
-        let note = u16::from(self.status.is_some() && self.modal.is_none());
+        let reminder = self
+            .updates
+            .reminder()
+            .filter(|_| !self.updates.open || self.page != Page::Settings);
+        let note = u16::from((self.status.is_some() || reminder.is_some()) && self.modal.is_none());
         let [top, body, status, hints] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Min(1),
@@ -54,6 +59,7 @@ impl App {
             Page::Search => self.render_search(frame, body),
             Page::Detail => self.render_detail(frame, body),
             Page::Downloads => self.render_downloads(frame, body),
+            Page::Settings if self.updates.open => self.render_updates(frame, body),
             Page::Settings => self.render_settings(frame, body),
         }
         if let Some(message) = &self.status
@@ -66,6 +72,11 @@ impl App {
                 Status::Error(text) => (text, ERROR),
             };
             frame.render_widget(fit(&format!(" {text}"), status.width).fg(color), status);
+        } else if let Some(reminder) = reminder
+            && note > 0
+        {
+            frame.render_widget(fit(&reminder, status.width).fg(ACCENT), status);
+            self.mouse.add(status, Hit::Nav(Page::Settings));
         }
         if let Some(modal) = &self.modal {
             // 小窗口中弹层会紧贴底下的边框。只显示弹层，避免两套按钮同时出现。
@@ -89,11 +100,14 @@ impl App {
     fn header(&mut self, frame: &mut Frame, area: Rect) {
         frame.render_widget(Block::new().bg(PANEL), area);
         let wide = area.width >= 76;
-        let titles = if wide {
+        let mut titles = if wide {
             ["1  搜索", "2  资源详情", "3  下载管理", "4  设置"]
         } else {
             ["1 搜索", "2 资源", "3 下载", "4 设置"]
         };
+        if self.updates.available() {
+            titles[3] = if wide { "4  设置 •" } else { "4 设置•" };
+        }
         let nav_width = titles.iter().map(|s| s.width() as u16 + 2).sum::<u16>() + 3;
         let [brand, nav, info, window] = Layout::horizontal([
             Constraint::Length(if wide { 20 } else { 0 }),
@@ -286,7 +300,17 @@ impl App {
                 keys.push(("Enter 确认修改", Key(Enter)));
                 keys.push(("Esc 取消编辑", Key(Esc)));
             }
+            Page::Settings if self.updates.open => {
+                keys.push(("Enter 操作", Key(Enter)));
+                keys.push(("PgUp 上翻", Key(ratatui::crossterm::event::KeyCode::PageUp)));
+                keys.push((
+                    "PgDn 下翻",
+                    Key(ratatui::crossterm::event::KeyCode::PageDown),
+                ));
+                keys.push(("Esc 返回", Key(Esc)));
+            }
             Page::Settings => {
+                keys.push(("u 关于与更新", Key(Char('u'))));
                 let changed = self.preferences.draft != self.settings;
                 if changed {
                     keys.push(("s 保存", Key(Char('s'))));

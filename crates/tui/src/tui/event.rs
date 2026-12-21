@@ -77,6 +77,7 @@ impl App {
                 self.page = Page::Search;
                 self.search.editing = true;
             }
+            Esc if self.page == Page::Settings && self.updates.open => self.updates.open = false,
             Esc if self.loading().is_some() && matches!(self.page, Page::Search | Page::Detail) => {
                 self.cancel();
                 if self.detail.catalog.is_none() {

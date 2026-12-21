@@ -9,6 +9,7 @@ import '../platforms/macos/views.dart' show MacSettingsView;
 import '../platforms/windows/settings.dart';
 import '../shared/components.dart';
 import 'settings_controller.dart';
+import 'updates.dart';
 
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key});
@@ -300,11 +301,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             note: controller.cacheSize,
           ),
         ]),
-        Text(
-          'Collection Down   ·   0.1.0',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: s.onSurfaceVariant, fontSize: 12),
-        ),
+        section('关于与更新', [const UpdateSettings()]),
         const SizedBox(height: 18),
       ],
     );

@@ -24,6 +24,8 @@ pub enum Hit {
     Info,
     Jobs,
     Preferences(usize),
+    Update(usize),
+    UpdateNotes,
     Adjust(usize, bool),
     Kind(usize),
 }
@@ -183,6 +185,11 @@ impl App {
                     _ => Enter,
                 }));
             }
+            Hit::Update(index) => {
+                self.updates.select(index);
+                self.update_key(Enter);
+            }
+            Hit::UpdateNotes => {}
             Hit::Kind(index) => {
                 if let Some(Modal::Download {
                     cursor, enabled, ..
@@ -253,6 +260,8 @@ impl App {
             Hit::Preferences(_) | Hit::Adjust(..) if self.preferences.input.is_none() => {
                 self.settings_key(press(step))
             }
+            Hit::Update(_) => self.update_key(step),
+            Hit::UpdateNotes => self.update_key(if down { PageDown } else { PageUp }),
             Hit::Kind(_) => self.handle(Event::Key(press(step))),
             _ => {}
         }

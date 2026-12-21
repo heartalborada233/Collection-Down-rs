@@ -58,9 +58,36 @@ def collect(source, dest, gui_version, tui_version):
     (dest / "SHA256SUMS").write_text("\n".join(sorted(sums)) + "\n", encoding="ascii")
 
 
+# Flutter's +build number belongs to the native package, not the release tag.
+NUMBER = r"(?:0|[1-9][0-9]*)"
+IDENT = rf"(?:{NUMBER}|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
+VERSION = rf"{NUMBER}\.{NUMBER}\.{NUMBER}(?:-{IDENT}(?:\.{IDENT})*)?"
+
+
+def gui_version(pubspec):
+    match = re.search(rf"^version:[ \t]+({VERSION})(?:\+[0-9]+)?[ \t]*(?:#.*)?$",
+                      pubspec, re.M)
+    if not match:
+        raise ValueError("Expected version: X.Y.Z[-prerelease][+build] in app/pubspec.yaml")
+    return match[1]
+
+
+def validate_tag(tag, gui, tui):
+    if not re.fullmatch(VERSION, gui) or tag != f"v{gui}" or tui != gui:
+        raise ValueError(f"Release version mismatch: tag={tag!r}, GUI={gui!r}, TUI={tui!r}")
+    return "-" in gui
+
+
 if __name__ == "__main__":
+    root = Path(__file__).resolve().parents[1]
+    gui = gui_version((root / "app/pubspec.yaml").read_text(encoding="utf-8"))
+    if sys.argv[1:] == ["--gui-version"]:
+        print(gui)
+        sys.exit(0)
+
     import tomllib
-    app = Path("app/pubspec.yaml").read_text()
-    gui = re.search(r"^version:\s+([0-9.]+)", app, re.M)[1]
-    tui = tomllib.loads(Path("crates/tui/Cargo.toml").read_text())["package"]["version"]
-    collect(Path(sys.argv[1]), Path(sys.argv[2]), gui, tui)
+    tui = tomllib.loads((root / "crates/tui/Cargo.toml").read_text(encoding="utf-8"))["package"]["version"]
+    if sys.argv[1] == "--check-tag":
+        print("prerelease=" + str(validate_tag(sys.argv[2], gui, tui)).lower())
+    else:
+        collect(Path(sys.argv[1]), Path(sys.argv[2]), gui, tui)

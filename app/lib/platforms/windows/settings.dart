@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/model.dart';
+import '../../features/update_controller.dart';
+import '../../features/updates.dart';
 import '../../features/task_actions.dart';
 import '../../shared/brand.dart';
 import '../../shared/components.dart';
@@ -201,7 +203,7 @@ class _WindowsSettingsState extends ConsumerState<WindowsSettings> {
                             ),
                         ]),
                         const SizedBox(height: 20),
-                        const Heading('关于', level: 3),
+                        const Heading('关于与更新', level: 3),
                         const SizedBox(height: 8),
                         Padding(
                           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
@@ -222,11 +224,15 @@ class _WindowsSettingsState extends ConsumerState<WindowsSettings> {
                                   ],
                                 ),
                               ),
-                              const SizedBox(width: 12),
-                              Text('v0.1.0', style: c.caption),
+                              if (ref.watch(updatesProvider).view
+                                  case final version?) ...[
+                                const SizedBox(width: 12),
+                                Text('v${version.current}', style: c.caption),
+                              ],
                             ],
                           ),
                         ),
+                        const UpdateSettings(),
                       ],
                     ),
                   ),

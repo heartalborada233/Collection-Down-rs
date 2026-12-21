@@ -5,22 +5,39 @@ on:
 permissions:
   contents: read
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      prerelease: ${{ steps.check.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: check
+        run: python3 scripts/stage-release.py --check-tag "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
   test:
+    needs: version
     uses: ./.github/workflows/tests.yml
   windows:
+    needs: version
     uses: ./.github/workflows/build-windows.yml
   android:
+    needs: version
     uses: ./.github/workflows/build-android.yml
   macos:
+    needs: version
     uses: ./.github/workflows/build-macos.yml
   ios:
+    needs: version
     uses: ./.github/workflows/build-ios.yml
   linux:
+    needs: version
     uses: ./.github/workflows/build-linux.yml
   tui:
+    needs: version
     uses: ./.github/workflows/build-tui.yml
   draft:
-    needs: [test, windows, android, macos, ios, linux, tui]
+    needs: [version, test, windows, android, macos, ios, linux, tui]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -34,8 +51,9 @@ jobs:
       - run: python3 scripts/stage-release.py artifacts dist
       - working-directory: dist
         env:
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum --check --strict SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes ./*
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease="$PRERELEASE" --generate-notes ./*
 

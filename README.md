@@ -2,9 +2,18 @@
 
 用鼠标和键盘搜索 B 站收藏集和装扮，批量下载卡片、视频、表情包和装扮组件。SVGA 动画会自动渲染为透明 APNG。
 
+## GitHub 与检查更新
+
+在 Windows、macOS、Linux、Android 和 iOS 的「设置 → 关于与更新」中，可以查看当前版本、检查更新，或前往 [GitHub 主页](https://github.com/heartalborada233/Collection-Down-rs)、[问题反馈](https://github.com/heartalborada233/Collection-Down-rs/issues) 和 [版本发布](https://github.com/heartalborada233/Collection-Down-rs/releases)。终端版先按 `Esc` 结束输入，再按 `4`、`u` 进入同一功能。用方向键选择、`Enter` 操作、`PgUp` / `PgDn` 翻阅说明，`Esc` 返回。更新选项立即保存，不会提交正在编辑的下载设置。
+
+- **自动检查**默认开启。启动后异步访问 GitHub 公开发布列表，每个本地自然日最多自动检查一次，失败也计入次数。关闭后仍能手动检查。无需登录 GitHub，检查不会上传下载任务或收藏集信息。
+- **更新渠道**默认只看正式版。开启预发布后，同时比较正式版和预发布版，不会建议降级。在桌面上，同一用户的图形版和终端版共享开关、渠道和检查结果，各自判断是否需要更新。
+- **提醒**不会打断当前操作。「稍后提醒」推迟到下次自动检查，「跳过此版本」只关闭本客户端对该版本的主动提醒，设置页仍可查看版本详情。
+- **下载**由你点击后通过浏览器完成，程序不会自行安装。Linux 可选择 AppImage 或 tar.gz；iOS 真机包未签名，不能直接安装。找不到匹配包时请打开该版本的发布页。浏览器不可用时，可复制链接或从终端选取完整网址。
+
 ## 图形界面
 
-首版提供 Windows x64 和 Android 10 及以上的 64 位应用。Windows 使用 Fluent UI，手机使用 Material 3，平板和宽窗口会显示侧栏和双栏详情。两端共用 Rust 的资源解析、分片下载和 SVGA 渲染逻辑。
+图形版支持 Windows、macOS、Linux、Android 和 iOS。Windows 使用 Fluent UI，手机使用 Material 3，平板和宽窗口会显示侧栏和双栏详情。两端共用 Rust 的资源解析、分片下载和 SVGA 渲染逻辑。
 
 | 平台 | 启动方式 | 下载位置 |
 | --- | --- | --- |

@@ -21,6 +21,7 @@ import '../apple/glass.dart';
 import '../apple/icons.dart';
 import '../apple/motion.dart';
 import '../../features/settings_controller.dart';
+import '../../features/updates.dart';
 import '../apple/tokens.dart';
 import '../controls.dart';
 import 'action_button.dart';
@@ -1799,11 +1800,7 @@ class MacSettingsView extends ConsumerWidget {
                 note: controller.cacheSize,
               ),
             ]),
-            Text(
-              'Collection Down  ·  0.1.0',
-              textAlign: TextAlign.center,
-              style: t.footnote.copyWith(color: pal.tertiaryLabel),
-            ),
+            section('关于与更新', [const UpdateSettings()]),
           ],
         ),
       ),

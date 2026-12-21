@@ -475,3 +475,87 @@ pub fn close_animation(token: u32) -> Result<()> {
     engine()?.animations.lock().unwrap().remove(&token);
     Ok(())
 }
+
+pub struct UpdateView {
+    pub current: String,
+    pub automatic: bool,
+    pub prereleases: bool,
+    pub last_checked: String,
+    pub status: String,
+    pub notify: bool,
+    pub release: Option<ReleaseView>,
+}
+
+pub struct ReleaseView {
+    pub version: String,
+    pub notes: String,
+    pub url: String,
+    pub downloads: Vec<DownloadLink>,
+}
+
+pub struct DownloadLink {
+    pub name: String,
+    pub url: String,
+}
+
+impl From<collection_core::updates::View> for UpdateView {
+    fn from(view: collection_core::updates::View) -> Self {
+        Self {
+            current: view.current,
+            automatic: view.automatic,
+            prereleases: view.prereleases,
+            last_checked: view.last_checked,
+            status: view.status,
+            notify: view.notify,
+            release: view.update.map(|r| ReleaseView {
+                version: r.version,
+                notes: r.notes,
+                url: r.url,
+                downloads: r
+                    .downloads
+                    .into_iter()
+                    .map(|d| DownloadLink {
+                        name: d.name,
+                        url: d.url,
+                    })
+                    .collect(),
+            }),
+        }
+    }
+}
+
+pub async fn get_update_state() -> Result<UpdateView> {
+    Ok(engine()?.updates.load()?.into())
+}
+
+pub async fn set_update_preferences(
+    automatic: Option<bool>,
+    prereleases: Option<bool>,
+) -> Result<UpdateView> {
+    Ok(engine()?
+        .updates
+        .preferences(automatic, prereleases)?
+        .into())
+}
+
+pub async fn check_updates(manual: bool) -> Result<UpdateView> {
+    let backend = engine()?;
+    // XCTest injects launch variables into the native process. Dart's
+    // Platform.environment may not expose them on iOS.
+    if !manual
+        && (!backend.warning.is_empty()
+            || std::env::var("COLLECTION_DOWN_NO_AUTO_CHECK").as_deref() == Ok("1"))
+    {
+        return get_update_state().await;
+    }
+    Ok(backend
+        .updates
+        .check(manual)
+        .await
+        .map_err(|message| anyhow!(message))?
+        .into())
+}
+
+pub async fn skip_update(version: String) -> Result<UpdateView> {
+    Ok(engine()?.updates.skip(&version)?.into())
+}

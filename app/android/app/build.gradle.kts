@@ -81,9 +81,9 @@ listOf("debug", "profile", "release").forEach { variant ->
     android.sourceSets.maybeCreate(variant).jniLibs.srcDir(output.get().asFile)
     val rustTask = tasks.register<Exec>("buildRust$suffix") {
         workingDir(rustDir)
-        inputs.files(fileTree(rustDir) { include("src/**/*.rs", "Cargo.toml") },
+        inputs.files(fileTree(rustDir) { include("src/**/*.rs", "build.rs", "Cargo.toml") },
             fileTree(rustWorkspace.resolve("crates/core")) { include("src/**/*.rs", "Cargo.toml") },
-            rustWorkspace.resolve("Cargo.toml"),rustWorkspace.resolve("Cargo.lock"))
+            rustWorkspace.resolve("app/pubspec.yaml"), rustWorkspace.resolve("Cargo.toml"), rustWorkspace.resolve("Cargo.lock"))
         outputs.dir(output)
         val ndk = "$androidSdk/ndk/${android.ndkVersion}"
         environment("ANDROID_NDK_HOME", ndk)

@@ -70,6 +70,7 @@ pub struct App {
     pub table: TableState,
     pub settings: Settings,
     pub preferences: Preferences,
+    pub updates: super::pages::updates::Updates,
     pub modal: Option<Modal>,
     pub status: Option<Status>,
     pub quit: bool,
@@ -103,6 +104,7 @@ impl App {
             queue: Queue::new()?,
             table: TableState::default(),
             preferences: Preferences::new(settings.clone()),
+            updates: Default::default(),
             settings,
             modal,
             status: None,
@@ -192,6 +194,7 @@ impl App {
 
     pub fn update(&mut self) {
         self.tick = self.tick.wrapping_add(1);
+        self.updates.poll();
         self.queue.tick(&self.settings, &self.client);
         let Some(pending) = self.pending.as_mut() else {
             return;

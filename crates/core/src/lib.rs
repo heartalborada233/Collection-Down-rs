@@ -8,6 +8,7 @@ pub mod resource;
 pub mod settings;
 pub mod svga;
 pub mod task;
+pub mod updates;
 
 // Android 上后台服务也可以在 Flutter 引擎创建前独立使用 HTTPS。
 pub(crate) fn http_builder() -> reqwest::ClientBuilder {

@@ -54,7 +54,9 @@ impl Session {
                             break;
                         }
                         app.update();
-                        app.loading().is_some() || app.queue.pending() > 0
+                        app.loading().is_some()
+                            || app.queue.pending() > 0
+                            || app.updates.pending.is_some()
                     };
                     if active {
                         tokio::select! {
@@ -85,7 +87,12 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err("请在交互式终端中运行 Collection Down".into());
     }
-    let session = Session::new(App::new()?);
+    let mut app = App::new()?;
+    app.updates.refresh();
+    if app.modal.is_none() && app.updates.view.as_ref().is_some_and(|v| v.automatic) {
+        app.updates.start(false);
+    }
+    let session = Session::new(app);
     let _guard = TerminalGuard;
     let mut terminal = ratatui::try_init()?;
     execute!(io::stdout(), EnableBracketedPaste, EnableMouseCapture)?;
@@ -96,7 +103,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                 break;
             }
             terminal.draw(|frame| app.render(frame))?;
-            app.loading().is_some() || app.queue.pending() > 0
+            app.loading().is_some() || app.queue.pending() > 0 || app.updates.pending.is_some()
         };
         // 只在有请求或下载时定时刷新，空闲时等待键盘或鼠标事件。
         let deadline = Instant::now() + Duration::from_millis(100);

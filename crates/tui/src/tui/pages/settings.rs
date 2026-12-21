@@ -68,6 +68,15 @@ impl Preferences {
 
 impl App {
     pub fn settings_key(&mut self, key: KeyEvent) {
+        if self.updates.open {
+            self.update_key(key.code);
+            return;
+        }
+        if self.preferences.input.is_none() && key.code == Char('u') {
+            self.updates.refresh();
+            self.updates.open = true;
+            return;
+        }
         let prefs = &mut self.preferences;
         if let Some(input) = &mut prefs.input {
             match key.code {

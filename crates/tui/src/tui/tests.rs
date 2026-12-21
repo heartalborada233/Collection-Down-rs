@@ -461,3 +461,63 @@ async fn session_keeps_servicing_the_queue_without_a_terminal_frame() {
     .unwrap();
     assert_eq!(session.state.lock().unwrap().queue.failed(), 2);
 }
+
+#[test]
+fn update_pane_shows_only_this_client_and_keeps_download_draft() {
+    use collection_core::updates::{Download, PROJECT, Update, View};
+    let mut app = app();
+    app.page = Page::Settings;
+    app.preferences.draft.concurrent_files = 11;
+    app.updates.view = Some(View {
+        current: "0.1.0".into(),
+        automatic: true,
+        prereleases: false,
+        last_checked: "2026-12-21 10:00".into(),
+        status: "发现新版本".into(),
+        notify: true,
+        update: Some(Update {
+            version: "1.2.3".into(),
+            notes: "更新日志内容\n第二行\n第三行".into(),
+            url: format!("{PROJECT}/releases/tag/v1.2.3"),
+            downloads: vec![Download {
+                name: "Collection-Down-1.2.3-tui-linux-x64-gnu.tar.gz".into(),
+                url: format!(
+                    "{PROJECT}/releases/download/v1.2.3/Collection-Down-1.2.3-tui-linux-x64-gnu.tar.gz"
+                ),
+            }],
+        }),
+    });
+    let settings = screen(&mut app, 100, 26);
+    assert!(settings.contains("关于与更新") && settings.contains("新版本 v1.2.3"));
+    app.updates.open = true;
+    let details = screen(&mut app, 120, 30);
+    for label in [
+        "更新日志内容",
+        "问题反馈",
+        "版本发布",
+        "GitHub 主页",
+        "跳过 v1.2.3",
+        "稍后提醒",
+        "检查更新",
+    ] {
+        assert!(details.contains(label), "{label}\n{details}");
+    }
+    for _ in 0..3 {
+        key(&mut app, Down);
+    }
+    assert!(
+        screen(&mut app, 160, 25)
+            .contains("/releases/download/v1.2.3/Collection-Down-1.2.3-tui-linux-x64-gnu.tar.gz")
+    );
+    let narrow = screen(&mut app, 44, 14);
+    assert!(narrow.contains("https://github.com"));
+    key(&mut app, PageDown);
+    assert!(screen(&mut app, 44, 14).contains("tar.gz"));
+    key(&mut app, Down);
+    key(&mut app, Down);
+    key(&mut app, Enter);
+    assert!(app.updates.reminder().is_none() && app.updates.available());
+    key(&mut app, Esc);
+    assert_eq!(app.preferences.draft.concurrent_files, 11);
+    assert!(app.page == Page::Settings && !app.updates.open);
+}

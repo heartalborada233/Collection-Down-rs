@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+version=$(python3 scripts/stage-release.py --gui-version)
 mkdir -p dist
-out="$PWD/dist/Collection-Down-$(awk '/^version:/ {split($2,v,"+");print v[1]}' app/pubspec.yaml)"
+out="$PWD/dist/Collection-Down-$version"
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 # Match Runner's deployment target for Rust and its native dependencies.
 export MACOSX_DEPLOYMENT_TARGET=12.0
@@ -11,7 +12,7 @@ for arch in aarch64 x86_64; do
 done
 lipo -create target/{aarch64,x86_64}-apple-darwin/release/libcollection_bridge.a -output app/macos/libcollection_bridge.a
 cd app
-flutter build macos --release
+flutter build macos --build-name="${version%%-*}" --release
 app_name="Collection Down"
 bundle="build/macos/Build/Products/Release/$app_name.app"
 executable="$bundle/Contents/MacOS/$app_name"

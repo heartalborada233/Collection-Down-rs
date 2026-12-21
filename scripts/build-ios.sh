@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+version=$(python3 scripts/stage-release.py --gui-version)
 
 if [[ $# -gt 1 || ( $# -eq 1 && $1 != --prepare-simulator ) ]]; then
   echo "Usage: bash scripts/build-ios.sh [--prepare-simulator]" >&2
@@ -27,15 +28,15 @@ lipo -create target/{aarch64-apple-ios-sim,x86_64-apple-ios}/release/libcollecti
 if [[ ${1:-} == --prepare-simulator ]]; then
   # Resolve Flutter plugins and create the workspace without a device build,
   # signing or an archive. Xcode builds Runner when the user runs or tests it.
-  (cd app && flutter build ios --simulator --debug --config-only --no-pub)
+  (cd app && flutter build ios --build-name="${version%%-*}" --simulator --debug --config-only --no-pub)
   exit 0
 fi
 
 mkdir -p dist
-out="$PWD/dist/Collection-Down-$(awk '/^version:/ {split($2,v,"+");print v[1]}' app/pubspec.yaml)"
+out="$PWD/dist/Collection-Down-$version"
 cp target/aarch64-apple-ios/release/libcollection_bridge.a app/ios/device.a
 cd app
-flutter build ios --release --no-codesign --no-pub
+flutter build ios --build-name="${version%%-*}" --release --no-codesign --no-pub
 ditto -c -k --keepParent build/ios/iphoneos/Runner.app "$out-ios-arm64-unsigned.zip"
-flutter build ios --simulator --debug --no-pub
+flutter build ios --build-name="${version%%-*}" --simulator --debug --no-pub
 ditto -c -k --keepParent build/ios/iphonesimulator/Runner.app "$out-ios-simulator.zip"

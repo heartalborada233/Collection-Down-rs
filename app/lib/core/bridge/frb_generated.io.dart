@@ -45,10 +45,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw);
+
+  @protected
   Preferences dco_decode_box_autoadd_preferences(dynamic raw);
 
   @protected
+  ReleaseView dco_decode_box_autoadd_release_view(dynamic raw);
+
+  @protected
   CatalogView dco_decode_catalog_view(dynamic raw);
+
+  @protected
+  DownloadLink dco_decode_download_link(dynamic raw);
 
   @protected
   DownloadPlan dco_decode_download_plan(dynamic raw);
@@ -64,6 +73,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<AssetView> dco_decode_list_asset_view(dynamic raw);
+
+  @protected
+  List<DownloadLink> dco_decode_list_download_link(dynamic raw);
 
   @protected
   List<int> dco_decode_list_prim_u_32_loose(dynamic raw);
@@ -87,10 +99,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
+
+  @protected
+  ReleaseView? dco_decode_opt_box_autoadd_release_view(dynamic raw);
+
+  @protected
   Preferences dco_decode_preferences(dynamic raw);
 
   @protected
   PreviewView dco_decode_preview_view(dynamic raw);
+
+  @protected
+  ReleaseView dco_decode_release_view(dynamic raw);
 
   @protected
   ResourceView dco_decode_resource_view(dynamic raw);
@@ -109,6 +130,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void dco_decode_unit(dynamic raw);
+
+  @protected
+  UpdateView dco_decode_update_view(dynamic raw);
 
   @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
@@ -134,10 +158,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
   Preferences sse_decode_box_autoadd_preferences(SseDeserializer deserializer);
 
   @protected
+  ReleaseView sse_decode_box_autoadd_release_view(SseDeserializer deserializer);
+
+  @protected
   CatalogView sse_decode_catalog_view(SseDeserializer deserializer);
+
+  @protected
+  DownloadLink sse_decode_download_link(SseDeserializer deserializer);
 
   @protected
   DownloadPlan sse_decode_download_plan(SseDeserializer deserializer);
@@ -153,6 +186,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<AssetView> sse_decode_list_asset_view(SseDeserializer deserializer);
+
+  @protected
+  List<DownloadLink> sse_decode_list_download_link(
+    SseDeserializer deserializer,
+  );
 
   @protected
   List<int> sse_decode_list_prim_u_32_loose(SseDeserializer deserializer);
@@ -178,10 +216,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
+  ReleaseView? sse_decode_opt_box_autoadd_release_view(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   Preferences sse_decode_preferences(SseDeserializer deserializer);
 
   @protected
   PreviewView sse_decode_preview_view(SseDeserializer deserializer);
+
+  @protected
+  ReleaseView sse_decode_release_view(SseDeserializer deserializer);
 
   @protected
   ResourceView sse_decode_resource_view(SseDeserializer deserializer);
@@ -200,6 +249,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_decode_unit(SseDeserializer deserializer);
+
+  @protected
+  UpdateView sse_decode_update_view(SseDeserializer deserializer);
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
@@ -235,13 +287,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_preferences(
     Preferences self,
     SseSerializer serializer,
   );
 
   @protected
+  void sse_encode_box_autoadd_release_view(
+    ReleaseView self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_catalog_view(CatalogView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_download_link(DownloadLink self, SseSerializer serializer);
 
   @protected
   void sse_encode_download_plan(DownloadPlan self, SseSerializer serializer);
@@ -258,6 +322,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_asset_view(
     List<AssetView> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_download_link(
+    List<DownloadLink> self,
     SseSerializer serializer,
   );
 
@@ -298,10 +368,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_release_view(
+    ReleaseView? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_preferences(Preferences self, SseSerializer serializer);
 
   @protected
   void sse_encode_preview_view(PreviewView self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_release_view(ReleaseView self, SseSerializer serializer);
 
   @protected
   void sse_encode_resource_view(ResourceView self, SseSerializer serializer);
@@ -320,6 +402,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_update_view(UpdateView self, SseSerializer serializer);
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
