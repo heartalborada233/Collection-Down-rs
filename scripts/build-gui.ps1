@@ -4,6 +4,8 @@ param(
     [string]$Platform = "all",
     [ValidateSet("arm64", "x64", "both")]
     [string]$AndroidAbi = "arm64",
+    [ValidateSet("arm64", "x64")]
+    [string]$WindowsArch = "x64",
     [switch]$SkipPubGet
 )
 
@@ -54,7 +56,7 @@ $originalToolchain = $env:RUSTUP_TOOLCHAIN
 Push-Location -LiteralPath $app
 try {
     # Actions installs the Android targets on the pinned rustup default.
-    if (!$originalToolchain -and $env:GITHUB_ACTIONS -ne "true") {
+    if ($WindowsArch -eq "x64" -and !$originalToolchain -and $env:GITHUB_ACTIONS -ne "true") {
         $env:RUSTUP_TOOLCHAIN = "stable-x86_64-pc-windows-msvc"
     }
     $localTools = Join-Path $root "target\tools\bin"
@@ -62,16 +64,21 @@ try {
     if (!$SkipPubGet) { Invoke-CollectionFlutter -FlutterArgs @("pub", "get", "--enforce-lockfile") }
     if ($Platform -in @("all","windows")) {
         Invoke-CollectionFlutter -FlutterArgs @("build","windows","--release","--no-pub")
-        $runner = Join-Path $app "build\windows\x64\runner\Release"
-        $zip = Join-Path $dist "$base-windows-x64.zip"
+        $runner = Join-Path $app "build\windows\$WindowsArch\runner\Release"
+        $zip = Join-Path $dist "$base-windows-$WindowsArch.zip"
         $tmp = Join-Path $dist ([System.IO.Path]::GetRandomFileName())
         try {
             [System.IO.Compression.ZipFile]::CreateFromDirectory($runner, $tmp, [System.IO.Compression.CompressionLevel]::Optimal, $false)
-            Test-CollectionPackage -File $tmp -Required @(
-                "collection_down.exe","collection_bridge.dll","flutter_windows.dll","libmpv-2.dll",
-                "msvcp140.dll","vcruntime140.dll","vcruntime140_1.dll",
+            $required = @(
+                "collection_down.exe","collection_bridge.dll","flutter_windows.dll",
+                "msvcp140.dll","vcruntime140.dll",
+                "libmpv-2.dll","media_kit_libs_windows_video_plugin.dll",
                 "media_kit_video_plugin.dll","data/app.so","data/icudtl.dat","data/flutter_assets/AssetManifest.bin"
             )
+            if ($WindowsArch -eq "x64") {
+                $required += "vcruntime140_1.dll"
+            }
+            Test-CollectionPackage -File $tmp -Required $required
             Move-Item -LiteralPath $tmp -Destination $zip -Force
         } finally {
             if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp }

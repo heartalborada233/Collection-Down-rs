@@ -30,6 +30,7 @@ import 'platforms/ios/shell.dart';
 import 'platforms/macos/shell.dart';
 import 'platforms/linux/shell.dart';
 import 'shared/share.dart';
+import 'probe.dart';
 
 const brand = Color(0xff1867c5);
 TargetPlatform windowsUiTarget(List<String> arguments) {
@@ -66,6 +67,7 @@ Future<void> main(List<String> arguments) async {
           : null,
     );
     MediaKit.ensureInitialized();
+    if (arguments.contains('--probe')) return probe();
     final data = Platform.isAndroid
         ? (await platform.invokeMethod<String>('data'))!
         : (await getApplicationSupportDirectory()).path;

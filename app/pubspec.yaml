@@ -41,3 +41,21 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+
+# Pin Dart bindings and the Windows D3D11 plugin to the same revision.
+dependency_overrides:
+  media_kit:
+    git:
+      url: https://github.com/Carapacik/media-kit.git
+      ref: 5fde2b5b1e120a87ab9888d74cb2d225ddc5053d
+      path: media_kit
+  media_kit_video:
+    git:
+      url: https://github.com/Carapacik/media-kit.git
+      ref: 5fde2b5b1e120a87ab9888d74cb2d225ddc5053d
+      path: media_kit_video
+  media_kit_libs_windows_video:
+    git:
+      url: https://github.com/Carapacik/media-kit.git
+      ref: 5fde2b5b1e120a87ab9888d74cb2d225ddc5053d
+      path: libs/windows/media_kit_libs_windows_video
