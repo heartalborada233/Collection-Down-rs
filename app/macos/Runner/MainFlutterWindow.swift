@@ -1,14 +1,14 @@
 import Cocoa
 import FlutterMacOS
 
-class MainFlutterWindow: NSWindow {
+class MainFlutterWindow: NSWindow, NSDraggingDestination {
   private var channel: FlutterMethodChannel?
 
-  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+  func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
     return sender.draggingPasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) ? .copy : []
   }
 
-  override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+  func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
     guard let url = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])?.first as? URL else { return false }
     channel?.invokeMethod("dropImage", arguments: url.path)
     return true

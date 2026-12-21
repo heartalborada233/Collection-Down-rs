@@ -14,8 +14,9 @@ jobs:
           java-version: '21'
           cache: gradle
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools ndk;27.3.13750724 cmake;3.22.1'
       - run: |
-          sdkmanager "ndk;27.3.13750724" "cmake;3.22.1"
           rustup target add aarch64-linux-android x86_64-linux-android
           cargo install cargo-ndk --version 4.1.2 --locked
       - run: ./scripts/build-gui.ps1 -Platform android -AndroidAbi both -SkipPubGet
