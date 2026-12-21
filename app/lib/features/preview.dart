@@ -12,6 +12,7 @@ import 'package:lottie/lottie.dart';
 
 import '../core/bridge/api.dart' as api;
 import '../core/model.dart';
+import 'video_sources.dart';
 import '../platforms/controls.dart';
 import '../platforms/ios/views.dart' show IosPreviewWindow;
 import '../platforms/macos/views.dart' show MacPreviewWindow;
@@ -240,11 +241,10 @@ class _ViewerState extends State<_Viewer> {
   StreamSubscription<String>? errors;
   File? temporary;
   String? path, error;
-  bool animated = false, playing = true, recovering = false, refreshed = false;
+  bool animated = false, playing = true, recovering = false;
   bool retryPending = false, multiFrame = false;
   final transform = TransformationController();
-  List<String> urls = [];
-  String agent = '';
+  late final VideoSources sources;
   String get ext => p.extension(widget.name).toLowerCase();
   @override
   void initState() {
@@ -319,12 +319,22 @@ class _ViewerState extends State<_Viewer> {
                 )
               : const VideoControllerConfiguration(),
         );
-        agent = view.agent;
-        urls = [view.location, ...view.mirrors];
+        // The Windows renderer must have a real texture before attempting URLs.
+        // Failure to initialize it cannot be fixed by trying a mirror.
+        setState(() {});
+        if (Platform.isWindows) {
+          await controller!.platform.future.timeout(
+            const Duration(seconds: 15),
+          );
+          if (!mounted) return;
+        }
+        sources = VideoSources(
+          view,
+          refresh: widget.local == null ? () => network(true) : null,
+        );
         errors = client.stream.error.listen((_) {
           if (mounted && error == null) unawaited(playNext());
         });
-        setState(() {});
         await playNext();
       } else {
         if (ext == '.png' || ext == '.apng') {
@@ -351,29 +361,10 @@ class _ViewerState extends State<_Viewer> {
     try {
       do {
         retryPending = false;
-        if (urls.isEmpty && !refreshed && widget.local == null) {
-          refreshed = true;
-          final links = await network(true);
-          if (!mounted) return;
-          urls = [links.location, ...links.mirrors];
-          agent = links.agent;
-        }
-        if (urls.isEmpty) {
-          throw Exception(
-            widget.local != null
-                ? '无法播放本地视频，请检查文件或使用外部播放器'
-                : '视频播放失败，请检查网络或重新获取详情',
-          );
-        }
-        final url = urls.removeAt(0);
-        final headers = {
-          'Referer': 'https://www.bilibili.com/',
-          'User-Agent': agent,
-        };
+        final media = await sources.next();
+        if (!mounted) return;
         try {
-          await player!.open(
-            Media(url, httpHeaders: url.startsWith('http') ? headers : null),
-          );
+          await player!.open(media);
         } catch (_) {
           retryPending = true;
         }

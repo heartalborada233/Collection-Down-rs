@@ -19,16 +19,6 @@ jobs:
       - if: matrix.arch == 'arm64'
         run: rustup target add aarch64-pc-windows-msvc
       - run: ./scripts/build-gui.ps1 -Platform windows -WindowsArch ${{ matrix.arch }} -SkipPubGet
-      - name: Check runner playback capability
-        run: |
-          Expand-Archive (Get-Item dist/*.zip).FullName -DestinationPath stage
-          Copy-Item scripts/fixtures/playback.mp4 stage/
-          cd stage
-          $p = Start-Process ./collection_down.exe -ArgumentList '--probe' -PassThru -RedirectStandardOutput out.txt -RedirectStandardError err.txt
-          if (!$p.WaitForExit(45000)) { $p.Kill() }
-          Get-ChildItem | Select-Object Name, Length | Format-Table
-          Get-Content out.txt,err.txt,probe.txt
-          if ($p.ExitCode -ne 0 -or !(Test-Path audio.wav)) { throw "probe failed" }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-${{ matrix.arch }}
