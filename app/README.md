@@ -14,7 +14,7 @@ Flutter 负责视图和交互，Rust 负责收藏集与装扮查询、下载、�
 
 - macOS 使用 scripts/build-macos.sh 合并两种架构的 Rust 静态库，输出未公证的应用 ZIP。关闭窗口后从 Dock 重开，退出应用结束进程。
 - iOS 使用 scripts/build-ios.sh 构建模拟器应用与未签名真机应用。真机安装需在 Xcode 配置签名。下载存入应用文稿目录，后台挂起，前台恢复。下载页可分享或导出已完成文件。
-- Linux 使用 scripts/build-linux.sh 构建 x86_64 AppImage 和 tar.gz，桌面统一使用 Breeze 风格。运行环境需安装 GTK 3、libmpv 和 xdg-utils。
+- Linux 使用 scripts/build-linux.sh 分别构建 x64 和 ARM64 的 AppImage 和 tar.gz，桌面统一使用 Breeze 风格。运行环境需安装 GTK 3、libmpv 和 xdg-utils。
 - Apple 和 Linux 脚本从仓库根目录运行，先在 app 目录执行 flutter pub get --enforce-lockfile。Apple 构建需要 macOS、Xcode 和 CocoaPods。Linux 脚本面向 Ubuntu CI，会通过 sudo 安装构建依赖。
 - 发布前手工检查 Apple 真机前后台恢复与文件导出、macOS 双架构启动、Linux Wayland 和 X11 下的播放及目录选择。
 
@@ -34,6 +34,24 @@ cargo +stable-msvc install cargo-ndk --version 4.1.2 --locked
 产物放在根目录的 `dist`。每个包旁边有一份 SHA-256 文件。解压 Windows ZIP 时保留完整的 DLL、`data` 和资源目录。Android 实机使用 `arm64` 包，x86_64 模拟器使用 `x64` 包。首版最低 Android 版本为 10，未提供 32 位包。
 
 Windows ZIP 未做代码签名。Android 默认使用本机的调试密钥，适合本地测试。如果已有正式签名密钥，在 `app/android/key.properties` 中设置 `storeFile`、`storePassword`、`keyAlias` 和 `keyPassword`。相对的密钥路径以 `app/android` 为基准。请勿提交密钥和密码文件。
+
+### Windows 原生播放与 CI 验收
+
+x64 和 ARM64 使用同一份 `pubspec.lock`。两者都使用 libmpv 的 D3D11 共享纹理接口，默认自动选择解码方式。解码和渲染彼此独立：软件解码也可以通过 D3D11 显示。D3D11 初始化失败时插件可以回退到软件渲染。
+
+在**对应架构**的 Windows 上构建。x64 使用上方工具链；ARM64 需原生 ARM64 Flutter、Visual Studio ARM64 C++ 工具、原生 Rust 及 `aarch64-pc-windows-msvc` 目标。关闭已启动的 Collection Down，在仓库根目录运行：
+
+```powershell
+$arch = "arm64" # 在 x64 主机上改成 "x64"
+.\scripts\build-gui.ps1 -Platform windows -WindowsArch $arch
+.\scripts\test-windows-playback.ps1 -Arch $arch
+```
+
+- 验收从 `dist` 中选取该架构唯一的 GUI ZIP。若有多版，先移走旧包。脚本在临时目录解压，检查二进制架构、libmpv 哈希和旧 ANGLE 残留，再以 `--verify-playback` 启动包内 EXE，不打开用户下载数据库。
+- D3D11 和强制软件渲染分别打开[同一测试信号](../scripts/fixtures/README.md)。核对渲染器日志、暂停跳转及缩放后的红蓝帧和 440 Hz 音频。失败时看 Actions 中的架构、进程、像素和音频记录；不要用外部播放器、进度条或空音频设备代替。
+- 成功生成绑定 ZIP 摘要的 `.verified.json`。任一架构构建失败、缺少通过报告、摘要不符、黑屏、静音或超时都会阻止整个 Release 草稿。报告只留在 Actions，不进入 Release。可用 Python 3.11+ 运行 `python scripts/test-release.py` 和 `python scripts/test-playback.py` 演练异常，不创建标签或发布。
+- 真机补测：分别从详情与下载历史预览，检查硬件解码、扬声器、全屏、键盘、快速切换与关闭重开。自动验收不证明物理 GPU 硬解或音频端点可用。
+- 升级播放器时同步更新 `pubspec.yaml` 中播放器相关 Git 包的固定提交、锁文件和 `scripts/check-windows-package.ps1` 的两份 DLL 摘要。当前基于 [media_kit #1481](https://github.com/media-kit/media-kit/pull/1481) 与 [20261123 SDK](https://github.com/media-kit/libmpv-win32-video-cmake/releases/tag/20261123)。更新后重新验证所有平台；回退需同步恢复依赖、CMake 和对应校验逻辑。
 
 ## 使用与交互
 

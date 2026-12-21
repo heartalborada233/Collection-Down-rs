@@ -14,5 +14,14 @@ cd app
 flutter build macos --release
 bundle=build/macos/Build/Products/Release/collection_down.app
 lipo "$bundle/Contents/MacOS/collection_down" -verify_arch arm64 x86_64
+executable="$bundle/Contents/MacOS/collection_down"
+for arch in arm64 x86_64; do
+  # SwiftPM may silently build media_kit_video's stub without its sibling SDK.
+  imports=$(xcrun nm -arch "$arch" -u "$executable" | awk '{print $NF}')
+  if ! grep -Fxq '_mpv_render_context_create' <<<"$imports"; then
+    echo "Missing native video renderer on $arch (check media_kit_libs_macos_video)" >&2
+    exit 1
+  fi
+done
 ditto -c -k --keepParent "$bundle" "$out-macos-universal.zip"
 
