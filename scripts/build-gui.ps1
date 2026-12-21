@@ -63,8 +63,13 @@ try {
     if (Test-Path -LiteralPath $localTools) { $env:PATH = "$localTools;$env:PATH" }
     if (!$SkipPubGet) { Invoke-CollectionFlutter -FlutterArgs @("pub", "get", "--enforce-lockfile") }
     if ($Platform -in @("all","windows")) {
-        Invoke-CollectionFlutter -FlutterArgs @("build","windows","--release","--no-pub")
+        $native = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+        if ($native -ne $WindowsArch) { throw "Flutter builds for the host ($native), not $WindowsArch" }
+        # Flutter reuses the install directory. Do not ship stale ANGLE libraries.
         $runner = Join-Path $app "build\windows\$WindowsArch\runner\Release"
+        if (Test-Path -LiteralPath $runner) { Remove-Item -LiteralPath $runner -Force -Recurse }
+        Invoke-CollectionFlutter -FlutterArgs @("build","windows","--release","--no-pub")
+        & "$PSScriptRoot/check-windows-package.ps1" -Directory $runner -Arch $WindowsArch
         $zip = Join-Path $dist "$base-windows-$WindowsArch.zip"
         $tmp = Join-Path $dist ([System.IO.Path]::GetRandomFileName())
         try {

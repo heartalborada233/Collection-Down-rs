@@ -19,6 +19,8 @@ jobs:
       - if: matrix.arch == 'arm64'
         run: rustup target add aarch64-pc-windows-msvc
       - run: ./scripts/build-gui.ps1 -Platform windows -WindowsArch ${{ matrix.arch }} -SkipPubGet
+      - name: Verify D3D11 and software playback from the final ZIP
+        run: ./scripts/test-windows-playback.ps1 -Arch ${{ matrix.arch }}
       - uses: actions/upload-artifact@v4
         with:
           name: windows-${{ matrix.arch }}
