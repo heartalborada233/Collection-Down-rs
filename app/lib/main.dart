@@ -348,10 +348,8 @@ class _CollectionAppState extends ConsumerState<CollectionApp> {
         final scheme =
             system ?? ColorScheme.fromSeed(seedColor: brand, brightness: b);
         if (target == TargetPlatform.linux) {
-          return ThemeData(
-            platform: target,
-            brightness: b,
-            colorScheme: scheme,
+          return breezeTheme(
+            ThemeData(platform: target, brightness: b, colorScheme: scheme),
           );
         }
         return ThemeData(
@@ -415,7 +413,7 @@ class _CollectionAppState extends ConsumerState<CollectionApp> {
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
         theme: theme(Brightness.light, light),
         darkTheme: theme(Brightness.dark, dark),
-        themeMode: mode,
+        themeMode: target == TargetPlatform.linux ? ThemeMode.system : mode,
         builder: isApple
             ? (context, child) {
                 final b = Theme.of(context).brightness;

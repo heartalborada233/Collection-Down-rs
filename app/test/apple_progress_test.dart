@@ -22,6 +22,82 @@ Widget _frame(
 
 void main() {
   for (final target in [TargetPlatform.iOS, TargetPlatform.macOS]) {
+    testWidgets('$target: compact ring keeps its full hit target', (t) async {
+      final desktop = target == TargetPlatform.macOS;
+      final hit = desktop ? 32.0 : 44.0;
+      final diameter = desktop ? 22.0 : 26.0;
+      var taps = 0;
+      await t.pumpWidget(
+        _frame(
+          Row(
+            children: [
+              AppleDownloadControl(
+                state: AppleDownloadState.active,
+                fraction: .35,
+                desktop: desktop,
+                size: hit,
+                onPressed: () => taps++,
+                tooltip: '暂停',
+              ),
+            ],
+          ),
+          target: target,
+        ),
+      );
+      final control = find.byType(AppleDownloadControl);
+      expect(t.getSize(control), Size.square(hit));
+      final ring = find.descendant(
+        of: control,
+        matching: find.byType(CustomPaint),
+      );
+      expect(t.getSize(ring), Size.square(diameter));
+      expect(t.getCenter(ring), t.getCenter(control));
+      await t.tapAt(t.getTopLeft(control) + const Offset(2, 2));
+      await t.pumpAndSettle();
+      expect(taps, 1);
+    });
+
+    testWidgets(
+      '$target: download tracks fit the text column, search is unchanged',
+      (t) async {
+        final desktop = target == TargetPlatform.macOS;
+        for (final width in [96.0, 360.0]) {
+          for (final file in [false, true]) {
+            await t.pumpWidget(
+              _frame(
+                Align(
+                  child: SizedBox(
+                    width: width,
+                    child: AppleDownloadTrack(
+                      state: AppleProgressState.active,
+                      value: .5,
+                      file: file,
+                    ),
+                  ),
+                ),
+                target: target,
+              ),
+            );
+            final bar = find.byType(AppleProgressBar);
+            final expected = width == 96
+                ? width
+                : desktop
+                ? 224.0
+                : 180.0;
+            expect(t.getSize(bar), Size(expected, file || desktop ? 2 : 2.5));
+            final fill = find
+                .descendant(of: bar, matching: find.byType(DecoratedBox))
+                .last;
+            expect(t.getSize(fill).width, closeTo(expected / 2, .01));
+          }
+        }
+        await t.pumpWidget(
+          _frame(const AppleProgressBar(value: .5), target: target),
+        );
+        expect(t.getSize(find.byType(AppleProgressBar)), const Size(360, 4));
+      },
+    );
+
     testWidgets('$target: a loading pulse clears the edge before wrapping', (
       t,
     ) async {

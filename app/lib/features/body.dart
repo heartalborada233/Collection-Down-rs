@@ -71,8 +71,9 @@ class FeatureBody extends StatelessWidget {
     double? maxContentWidth;
     if (m.tab == 2) {
       maxContentWidth = isAndroid ? (width >= 840 ? 720 : null) : 680;
-    } else if (isAndroid && width >= 1200) {
-      maxContentWidth = 1040;
+    } else if (isAndroid && (m.tab == 1 || width >= 1200)) {
+      // Keep download groups mounted when resizing across the desktop breakpoint.
+      maxContentWidth = width >= 1200 ? 1040 : double.infinity;
     }
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: pad, vertical: 6),

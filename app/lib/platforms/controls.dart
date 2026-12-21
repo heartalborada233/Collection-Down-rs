@@ -102,8 +102,8 @@ class _BreezeSegmentState extends State<_BreezeSegment> {
         cursor: SystemMouseCursors.click,
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(BreezePalette.controlRadius - 1),
           onTap: widget.onTap,
           child: AnimatedContainer(
             duration: MediaQuery.disableAnimationsOf(context)

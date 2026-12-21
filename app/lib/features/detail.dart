@@ -81,13 +81,17 @@ class DetailPage extends StatelessWidget {
           Notice(warnings.join(' · '), error: true, retry: m.reload),
         Expanded(
           child: breeze(c)
-              ? list
+              ? DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: s.surface,
+                    border: Border.all(color: s.outline),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Padding(padding: const EdgeInsets.all(1), child: list),
+                )
               : RefreshIndicator(onRefresh: m.reload, child: list),
         ),
-        if (breeze(c))
-          const Divider(height: 1)
-        else
-          const SizedBox(height: 6),
+        if (breeze(c)) const Divider(height: 1) else const SizedBox(height: 6),
         Container(
           padding: breeze(c)
               ? const EdgeInsets.only(top: 12, bottom: 5)
@@ -148,14 +152,26 @@ class DetailPage extends StatelessWidget {
     if (breeze(c)) {
       return Row(
         children: [
-          OutlinedButton(
-            onPressed: () => m.selectAll(!all),
-            child: Text(all ? '清空' : '全选'),
+          const Expanded(
+            child: Text(
+              '资源列表',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
           ),
-          const Spacer(),
-          OutlinedButton(
+          TextButton(
+            onPressed: all ? null : () => m.selectAll(true),
+            child: const Text('全选'),
+          ),
+          TextButton(
+            onPressed: m.selected.isEmpty ? null : () => m.selectAll(false),
+            child: const Text('清空'),
+          ),
+          BreezeToolButton(
+            icon: fold ? Icons.unfold_less : Icons.unfold_more,
+            tooltip: fold ? '全部折叠' : '全部展开',
             onPressed: m.foldAll,
-            child: Text(fold ? '全部折叠' : '全部展开'),
           ),
         ],
       );
@@ -179,6 +195,7 @@ class DetailPage extends StatelessWidget {
     if (appleDesktop(c)) return confirmMacDownload(c, m);
     if (applePhone(c)) return confirmIosDownload(c, m);
     final files = m.chosen;
+    final selection = breeze(c) ? Set.of(m.selected) : null;
     final version = m.catalog!.version;
     try {
       final plan = await api.prepareDownload(
@@ -186,6 +203,13 @@ class DetailPage extends StatelessWidget {
         indices: files.map((v) => v.index).toList(),
       );
       if (!c.mounted || m.catalog?.version != version || m.busy) return;
+      if (selection != null &&
+          (!m.detail ||
+              m.tab != 0 ||
+              selection.length != m.selected.length ||
+              !selection.containsAll(m.selected))) {
+        return;
+      }
       final counts = plan.counts;
       final enabled = {0, 1, 2};
       if (!files.any((a) => enabled.contains(a.kind))) {
@@ -212,6 +236,7 @@ class DetailPage extends StatelessWidget {
               submit: submit,
             );
           }
+          final labelColor = palette(breeze(d) ? d : c).onSurfaceVariant;
           final content = Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -235,7 +260,7 @@ class DetailPage extends StatelessWidget {
                           ),
                           const SizedBox(width: 10),
                           Expanded(child: Text(types[i])),
-                          Text('${counts[i]}'),
+                          Text(breeze(d) ? '${counts[i]} 个文件' : '${counts[i]}'),
                         ],
                       ),
                     ),
@@ -243,12 +268,12 @@ class DetailPage extends StatelessWidget {
               const Divider(height: 26),
               Text(
                 '保存到  ${plan.directory}',
-                style: TextStyle(color: palette(c).onSurfaceVariant),
+                style: TextStyle(color: labelColor),
               ),
               const SizedBox(height: 6),
               Text(
                 '已有文件将${m.settings.overwrite ? '覆盖' : '跳过'}',
-                style: TextStyle(color: palette(c).onSurfaceVariant),
+                style: TextStyle(color: labelColor),
               ),
             ],
           );
@@ -259,12 +284,60 @@ class DetailPage extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('确认下载', style: Theme.of(d).textTheme.titleLarge),
-                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          '确认下载',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      BreezeToolButton(
+                        icon: Icons.close,
+                        tooltip: '关闭',
+                        onPressed: () => Navigator.pop(d),
+                      ),
+                    ],
+                  ),
+                  const Divider(),
+                  Row(
+                    children: [
+                      if (m.target?.cover.isNotEmpty == true) ...[
+                        SizedBox(
+                          width: 80,
+                          height: 50,
+                          child: Cover(m.target!.cover),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              m.catalog?.title ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(
+                              '${m.selected.length} 项资源 · 已选 ${chosen.length} 个文件',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   content,
                   const SizedBox(height: 18),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
+                  Wrap(
+                    alignment: WrapAlignment.end,
                     children: [
                       OutlinedButton(
                         onPressed: () => Navigator.pop(d),
@@ -543,7 +616,12 @@ class _Inspector extends StatelessWidget {
                   button: true,
                   label: '预览${image.label}',
                   child: GestureDetector(
-                    onTap: () => showPreview(c, version, image),
+                    onTap: () => showPreview(
+                      c,
+                      version,
+                      image,
+                      resource: breeze(c) ? row : null,
+                    ),
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(10),
                       child: Cover(image.thumbnail, fit: BoxFit.contain),
@@ -557,9 +635,7 @@ class _Inspector extends StatelessWidget {
         const SizedBox(height: 16),
         for (final a in row.assets) ...[
           Material(
-            color: breeze(c)
-                ? BreezePalette.of(c).view
-                : s.surfaceContainerLow,
+            color: breeze(c) ? BreezePalette.of(c).view : s.surfaceContainerLow,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(
                 breeze(c) ? BreezePalette.controlRadius : 12,
@@ -574,7 +650,8 @@ class _Inspector extends StatelessWidget {
                 horizontal: 12,
                 vertical: 4,
               ),
-              onTap: () => showPreview(c, version, a),
+              onTap: () =>
+                  showPreview(c, version, a, resource: breeze(c) ? row : null),
               leading: Icon(
                 a.kind == 1 || a.kind == 4
                     ? Icons.play_circle_outline

@@ -8,6 +8,7 @@ import '../../features/preview.dart';
 import '../../features/task_actions.dart';
 import '../../features/download_file_info.dart';
 import '../../features/task_groups.dart';
+import '../../features/download_retry.dart';
 import '../../shared/components.dart';
 import 'controls.dart';
 import 'dialog.dart';
@@ -84,7 +85,7 @@ class _TransferGroupCardState extends State<TransferGroupCard> {
         ],
       ),
     );
-    if (retry == true) await controlGroup(model, 'retry', group.failedTasks);
+    if (retry == true) await group.retryFailed(model);
   }
 
   Widget _groupActions(BuildContext c) => AnimatedSwitcher(
@@ -118,13 +119,7 @@ class _TransferGroupCardState extends State<TransferGroupCard> {
             () => controlGroup(model, 'resume', group.pausedTasks),
             iconOnly: true,
           ),
-        if (group.canRetry)
-          Command(
-            '重试',
-            f.WindowsIcons.refresh,
-            () => controlGroup(model, 'retry', group.failedTasks),
-            iconOnly: true,
-          ),
+        if (group.canRetry) DownloadGroupRetry(model, group),
         if (group.canCancel)
           Command('取消任务', f.WindowsIcons.cancel, () async {
             final targets = [...group.pausableTasks, ...group.pausedTasks];

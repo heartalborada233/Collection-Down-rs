@@ -16,6 +16,7 @@ import 'preview.dart';
 import 'task_actions.dart';
 import 'download_file_info.dart';
 import 'task_groups.dart';
+import 'download_retry.dart';
 
 class DownloadsPage extends ConsumerStatefulWidget {
   const DownloadsPage({super.key});
@@ -51,13 +52,19 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
         control: action(c, '浏览资源', () => m.navigate(0), primary: true),
       );
     }
+    final desktopQueue = breeze(c);
     final groups = [
       all,
       all
-          .where((v) => activeStates.contains(v.state) || v.state == 'paused')
+          .where(
+            (v) =>
+                activeStates.contains(v.state) ||
+                (!desktopQueue && v.state == 'paused'),
+          )
           .toList(),
       all.where((v) => finished.contains(v.state)).toList(),
       all.where((v) => v.state == 'failed').toList(),
+      if (desktopQueue) all.where((v) => v.state == 'paused').toList(),
     ];
     final list = groups[filter];
     final taskGroups = groupTasks(list);
@@ -66,7 +73,7 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
         .toList();
     final paused = groups[1].length > active.length;
     final speed = active.fold<int>(0, (n, t) => n + t.speed);
-    const titles = ['全部', '进行中', '已完成', '失败'];
+    final titles = ['全部', '进行中', '已完成', '失败', if (desktopQueue) '已暂停'];
     final historyOnly = !adaptive(c) && groups[1].isEmpty && groups[3].isEmpty;
     final clearHistory = tool(c, '清除历史', Icons.delete_sweep_outlined, () async {
       if (await ask(c, '清除历史记录？', '保留已下载的文件和仍在队列中的任务。', confirm: '清除')) {
@@ -76,7 +83,33 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (adaptive(c))
+        if (desktopQueue)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(
+              children: [
+                if (MediaQuery.sizeOf(c).width >= 800)
+                  const Text(
+                    '下载管理',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+                  ),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: ScopePicker(
+                      [
+                        for (int i = 0; i < titles.length; i++)
+                          '${titles[i]} ${groups[i].length}',
+                      ],
+                      filter,
+                      (i) => setState(() => filter = i),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else if (adaptive(c))
           ScopePicker(titles, filter, (i) => setState(() => filter = i))
         else
           Row(
@@ -111,7 +144,7 @@ class _DownloadsPageState extends ConsumerState<DownloadsPage> {
               if (historyOnly) clearHistory,
             ],
           ),
-        if (!historyOnly)
+        if (!historyOnly && !desktopQueue)
           Row(
             children: [
               Expanded(
@@ -220,7 +253,7 @@ class _TaskGroupCard extends StatelessWidget {
                   FilledButton(
                     onPressed: () {
                       Navigator.pop(d);
-                      controlGroup(model, 'retry', g.failedTasks);
+                      g.retryFailed(model);
                     },
                     child: const Text('重试'),
                   ),
@@ -244,7 +277,7 @@ class _TaskGroupCard extends StatelessWidget {
           FilledButton(
             onPressed: () {
               Navigator.pop(d);
-              controlGroup(model, 'retry', g.failedTasks);
+              g.retryFailed(model);
             },
             child: const Text('重试'),
           ),
@@ -338,18 +371,13 @@ class _TaskGroupCard extends StatelessWidget {
               '继续',
               () => controlGroup(model, 'resume', g.pausedTasks),
             )
-          else if (g.canRetry)
-            groupAction(
-              Icons.refresh,
-              '重试',
-              () => controlGroup(model, 'retry', g.failedTasks),
-            )
           else if (g.canOpenFolder && (isBreeze || Platform.isLinux))
             groupAction(
               Icons.folder_open,
               '打开所在目录',
               () => openGroupFolder(c, model, g.key, g.doneTasks),
             ),
+          if (g.canRetry) DownloadGroupRetry(model, g),
           if (g.canCancel) ...[
             const SizedBox(width: 2),
             tool(c, '取消任务', Icons.close, () async {

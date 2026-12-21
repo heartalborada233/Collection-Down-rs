@@ -13,6 +13,7 @@ import '../../features/preview.dart' show previewTypes, showPreview, videoTypes;
 import '../../features/task_actions.dart';
 import '../../features/download_file_info.dart';
 import '../../features/task_groups.dart';
+import '../../features/download_retry.dart';
 import '../../shared/components.dart' show Cover;
 import '../../shared/search_feed.dart';
 import '../apple/dialogs.dart';
@@ -1244,8 +1245,6 @@ class _MacTaskGroupCard extends StatelessWidget {
         ? AppleDownloadState.active
         : g.canResume
         ? AppleDownloadState.paused
-        : g.canRetry
-        ? AppleDownloadState.failed
         : g.isActive
         ? AppleDownloadState.exporting
         : AppleDownloadState.done;
@@ -1316,11 +1315,7 @@ class _MacTaskGroupCard extends StatelessWidget {
                                     title: '下载失败 (${g.failedCount})',
                                     body: g.failedSummary,
                                     actionLabel: '重试',
-                                    onAction: () => controlGroup(
-                                      model,
-                                      'retry',
-                                      g.failedTasks,
-                                    ),
+                                    onAction: () => g.retryFailed(model),
                                   ),
                                   child: Text(
                                     '下载失败',
@@ -1335,13 +1330,26 @@ class _MacTaskGroupCard extends StatelessWidget {
                                   style: ty.caption.copyWith(color: tone),
                                 ),
                         ),
+                        AnimatedSize(
+                          duration: AppleMotion.duration(context, AppleMotion.standard),
+                          curve: AppleMotion.curve,
+                          alignment: AlignmentDirectional.topStart,
+                          child: showBar
+                              ? Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: AppleDownloadTrack(
+                                    value: fraction,
+                                    state: progressState,
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
                       ],
                     ),
                   ),
                   const SizedBox(width: 8),
                   if (g.canPause ||
                       g.canResume ||
-                      g.canRetry ||
                       g.canOpenFolder ||
                       g.isActive)
                     AppleDownloadControl(
@@ -1354,8 +1362,6 @@ class _MacTaskGroupCard extends StatelessWidget {
                           ? '暂停'
                           : g.canResume
                           ? '继续'
-                          : g.canRetry
-                          ? '重试'
                           : g.canOpenFolder
                           ? '打开所在目录'
                           : '正在处理',
@@ -1363,8 +1369,6 @@ class _MacTaskGroupCard extends StatelessWidget {
                           ? () => controlGroup(model, 'pause', g.pausableTasks)
                           : g.canResume
                           ? () => controlGroup(model, 'resume', g.pausedTasks)
-                          : g.canRetry
-                          ? () => controlGroup(model, 'retry', g.failedTasks)
                           : g.canOpenFolder
                           ? () => openGroupFolder(
                               context,
@@ -1374,6 +1378,7 @@ class _MacTaskGroupCard extends StatelessWidget {
                             )
                           : null,
                     ),
+                  if (g.canRetry) DownloadGroupRetry(model, g),
                   AnimatedSwitcher(
                     duration: AppleMotion.duration(context, AppleMotion.quick),
                     child: Row(
@@ -1437,20 +1442,6 @@ class _MacTaskGroupCard extends StatelessWidget {
                     ),
                   ),
                 ],
-              ),
-              AnimatedSize(
-                duration: AppleMotion.duration(context, AppleMotion.standard),
-                curve: AppleMotion.curve,
-                alignment: Alignment.topCenter,
-                child: showBar
-                    ? Padding(
-                        padding: const EdgeInsets.only(left: 56, top: 6),
-                        child: AppleProgressBar(
-                          value: fraction,
-                          state: progressState,
-                        ),
-                      )
-                    : const SizedBox.shrink(),
               ),
             ],
           ),
@@ -1569,14 +1560,14 @@ class _MacChildTaskRow extends StatelessWidget {
             const SizedBox(height: 2),
             Padding(
               padding: const EdgeInsets.only(left: 24),
-              child: AppleProgressBar(
+              child: AppleDownloadTrack(
+                file: true,
                 value: t.total > 0 || t.frames > 0 || paused
                     ? t.fraction
                     : null,
                 state: paused
                     ? AppleProgressState.paused
                     : AppleProgressState.active,
-                height: 3,
               ),
             ),
           ],

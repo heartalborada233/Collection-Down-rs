@@ -51,7 +51,11 @@ class TaskGroup {
 
   bool get canPause => pausableTasks.isNotEmpty;
   bool get canResume => pausedTasks.isNotEmpty;
-  bool get canRetry => failedTasks.isNotEmpty;
+  bool get canRetry => tasks.any((t) => t.state == 'failed');
+
+  Future<void> retryFailed(AppModel model) =>
+      controlGroup(model, 'retry', failedTasks);
+
   bool get canCancel => pausableTasks.isNotEmpty || pausedTasks.isNotEmpty;
   bool get canOpenFolder => doneTasks.isNotEmpty;
   bool get canClear => clearableTasks.isNotEmpty;

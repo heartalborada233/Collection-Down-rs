@@ -14,6 +14,7 @@ import '../../features/settings_controller.dart';
 import '../../features/task_actions.dart';
 import '../../features/download_file_info.dart';
 import '../../features/task_groups.dart';
+import '../../features/download_retry.dart';
 import '../../shared/components.dart' show Cover;
 import '../../shared/search_feed.dart';
 import '../apple/dialogs.dart';
@@ -1327,8 +1328,6 @@ class _IosTaskGroupCard extends StatelessWidget {
         ? AppleDownloadState.active
         : g.canResume
         ? AppleDownloadState.paused
-        : g.canRetry
-        ? AppleDownloadState.failed
         : g.isActive
         ? AppleDownloadState.exporting
         : AppleDownloadState.done;
@@ -1405,11 +1404,7 @@ class _IosTaskGroupCard extends StatelessWidget {
                                     title: '下载失败 (${g.failedCount})',
                                     body: g.failedSummary,
                                     actionLabel: '重试',
-                                    onAction: () => controlGroup(
-                                      model,
-                                      'retry',
-                                      g.failedTasks,
-                                    ),
+                                    onAction: () => g.retryFailed(model),
                                   ),
                                   child: Text(
                                     '下载失败',
@@ -1424,13 +1419,26 @@ class _IosTaskGroupCard extends StatelessWidget {
                                   style: ty.caption.copyWith(color: tone),
                                 ),
                         ),
+                        AnimatedSize(
+                          duration: AppleMotion.duration(context, AppleMotion.standard),
+                          curve: AppleMotion.curve,
+                          alignment: AlignmentDirectional.topStart,
+                          child: showBar
+                              ? Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: AppleDownloadTrack(
+                                    value: fraction,
+                                    state: progressState,
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
                       ],
                     ),
                   ),
                   const SizedBox(width: 6),
                   if (g.canPause ||
                       g.canResume ||
-                      g.canRetry ||
                       g.canOpenFolder ||
                       g.isActive)
                     AppleDownloadControl(
@@ -1445,8 +1453,6 @@ class _IosTaskGroupCard extends StatelessWidget {
                           ? '暂停'
                           : g.canResume
                           ? '继续'
-                          : g.canRetry
-                          ? '重试'
                           : g.canOpenFolder
                           ? (Platform.isIOS ? '分享或存储到文件' : '打开所在目录')
                           : '正在处理',
@@ -1454,8 +1460,6 @@ class _IosTaskGroupCard extends StatelessWidget {
                           ? () => controlGroup(model, 'pause', g.pausableTasks)
                           : g.canResume
                           ? () => controlGroup(model, 'resume', g.pausedTasks)
-                          : g.canRetry
-                          ? () => controlGroup(model, 'retry', g.failedTasks)
                           : g.canOpenFolder
                           ? () => openGroupFolder(
                               context,
@@ -1465,6 +1469,7 @@ class _IosTaskGroupCard extends StatelessWidget {
                             )
                           : null,
                     ),
+                  if (g.canRetry) DownloadGroupRetry(model, g),
                   AnimatedSwitcher(
                     duration: AppleMotion.duration(context, AppleMotion.quick),
                     child: (g.canCancel || g.canClear)
@@ -1522,23 +1527,6 @@ class _IosTaskGroupCard extends StatelessWidget {
                         : const SizedBox.shrink(key: ValueKey('no-sec')),
                   ),
                 ],
-              ),
-              AnimatedSize(
-                duration: AppleMotion.duration(context, AppleMotion.standard),
-                curve: AppleMotion.curve,
-                alignment: Alignment.topCenter,
-                child: showBar
-                    ? Padding(
-                        padding: EdgeInsets.only(
-                          left: showFolder ? 58 : 18,
-                          top: 3,
-                        ),
-                        child: AppleProgressBar(
-                          value: fraction,
-                          state: progressState,
-                        ),
-                      )
-                    : const SizedBox.shrink(),
               ),
             ],
           ),
@@ -1664,15 +1652,15 @@ class _IosChildTaskRow extends StatelessWidget {
           if (busy || paused) ...[
             const SizedBox(height: 2),
             Padding(
-              padding: const EdgeInsets.only(left: 25),
-              child: AppleProgressBar(
+              padding: const EdgeInsets.only(left: 29),
+              child: AppleDownloadTrack(
+                file: true,
                 value: t.total > 0 || t.frames > 0 || paused
                     ? t.fraction
                     : null,
                 state: paused
                     ? AppleProgressState.paused
                     : AppleProgressState.active,
-                height: 3,
               ),
             ),
           ],

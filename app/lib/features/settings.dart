@@ -204,7 +204,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           setting(
             Icons.palette_outlined,
             '应用主题',
-            adaptive(c)
+            breeze(c)
+                ? const Text('跟随系统')
+                : adaptive(c)
                 ? SizedBox(
                     width: 190,
                     child: ScopePicker(
@@ -242,7 +244,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               alignment: WrapAlignment.end,
               children: [
                 action(c, '选择目录', controller.chooseDirectory),
-                if (settings.tree.isNotEmpty)
+                if (breeze(c))
+                  action(c, '恢复默认', controller.restoreDesktopDirectory)
+                else if (settings.tree.isNotEmpty)
                   action(c, '恢复默认', controller.clearTree),
               ],
             ),
@@ -251,10 +255,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           setting(
             Icons.file_copy_outlined,
             '覆盖已有文件',
-            Switch(
-              value: settings.overwrite,
-              onChanged: controller.setOverwrite,
-            ),
+            breeze(c)
+                ? Checkbox(
+                    value: settings.overwrite,
+                    onChanged: (v) => controller.setOverwrite(v == true),
+                  )
+                : Switch(
+                    value: settings.overwrite,
+                    onChanged: controller.setOverwrite,
+                  ),
             note: settings.overwrite ? '下载成功后替换目标文件' : '保留并跳过同名文件',
           ),
           setting(

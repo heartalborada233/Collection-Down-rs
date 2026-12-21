@@ -149,6 +149,9 @@ class _AppleDownloadControlState extends State<AppleDownloadControl> {
       AppleDownloadState.done => widget.doneIcon ?? AppleIcons.externalOpen,
     };
 
+    // Keep the pointer/touch target independent from the visible glyph.
+    final diameter = math.min(widget.size, widget.desktop ? 22.0 : 26.0);
+    final stroke = widget.desktop ? 1.6 : 1.8;
     final showRing = widget.state != AppleDownloadState.done;
     final targetProgress = widget.state == AppleDownloadState.failed
         ? 1.0
@@ -164,7 +167,7 @@ class _AppleDownloadControlState extends State<AppleDownloadControl> {
       child: Icon(
         glyph,
         key: ValueKey(widget.state),
-        size: widget.size * 0.42,
+        size: diameter * (showRing ? .48 : .62),
         color: tone,
       ),
     );
@@ -181,7 +184,7 @@ class _AppleDownloadControlState extends State<AppleDownloadControl> {
                       startAngle: angle,
                       trackColor: pal.fillSecondary,
                       ringColor: tone,
-                      strokeWidth: 2.5,
+                      strokeWidth: stroke,
                     ),
                   ),
                 )
@@ -195,7 +198,7 @@ class _AppleDownloadControlState extends State<AppleDownloadControl> {
                       startAngle: -math.pi / 2,
                       trackColor: pal.fillSecondary,
                       ringColor: tone,
-                      strokeWidth: 2.5,
+                      strokeWidth: stroke,
                     ),
                   ),
                 ))
@@ -237,12 +240,16 @@ class _AppleDownloadControlState extends State<AppleDownloadControl> {
                   shape: BoxShape.circle,
                   color: _hovered && enabled ? pal.hover : null,
                 ),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    painted,
-                    Center(child: centerGlyph),
-                  ],
+                alignment: Alignment.center,
+                child: SizedBox.square(
+                  dimension: diameter,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      painted,
+                      Center(child: centerGlyph),
+                    ],
+                  ),
                 ),
               ),
             ),

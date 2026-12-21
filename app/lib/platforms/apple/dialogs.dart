@@ -604,7 +604,37 @@ class AppleNotice extends StatelessWidget {
 
 enum AppleProgressState { active, paused, error }
 
-/// Capsule-shaped 4pt progress track used across Apple download and search views.
+/// Short, leading-aligned tracks for download rows. Search uses the full width.
+class AppleDownloadTrack extends StatelessWidget {
+  const AppleDownloadTrack({
+    super.key,
+    required this.value,
+    required this.state,
+    this.file = false,
+  });
+
+  final double? value;
+  final AppleProgressState state;
+  final bool file;
+
+  @override
+  Widget build(BuildContext context) {
+    final desktop = _isMac(context);
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: desktop ? 224 : 180),
+        child: AppleProgressBar(
+          value: value,
+          state: state,
+          height: file || desktop ? 2 : 2.5,
+        ),
+      ),
+    );
+  }
+}
+
+/// Capsule-shaped progress track used across Apple download and search views.
 class AppleProgressBar extends StatelessWidget {
   const AppleProgressBar({
     super.key,

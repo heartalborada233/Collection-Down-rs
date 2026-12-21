@@ -117,10 +117,14 @@ class AppModel extends ChangeNotifier {
   List<ResourceView> get rows => catalog?.rows ?? const [];
   bool get csv => mode == 3;
   bool get byId => mode == 1 || mode == 2;
-  bool get canLoadMore =>
+  bool get canLoadMore => _canLoadMore(false);
+
+  // A visible result pane may append pages after the catalog has settled.
+  // The shared query ticket still prevents overlapping catalog requests.
+  bool _canLoadMore(bool alongsideDetail) =>
       !_closed &&
       tab == 0 &&
-      !detail &&
+      (!detail || alongsideDetail) &&
       !byId &&
       searched &&
       hasNext &&
@@ -374,8 +378,13 @@ class AppModel extends ChangeNotifier {
     await _fetch(word, append: false, refresh: refresh);
   }
 
-  Future<void> loadMore({bool retry = false}) async {
-    if (!canLoadMore || (moreError.isNotEmpty && !retry)) return;
+  Future<void> loadMore({
+    bool retry = false,
+    bool alongsideDetail = false,
+  }) async {
+    if (!_canLoadMore(alongsideDetail) || (moreError.isNotEmpty && !retry)) {
+      return;
+    }
     // The input may already contain a draft for the next search.
     await _fetch(submitted, append: true);
   }

@@ -22,11 +22,13 @@ class SearchFeed extends StatefulWidget {
     super.key,
     required this.slivers,
     this.withQuery = false,
+    this.alongsideDetail = false,
     this.bottomPadding = 0,
   });
   final AppModel model;
   final List<Widget> slivers;
   final bool withQuery;
+  final bool alongsideDetail;
   final double bottomPadding;
 
   @override
@@ -106,7 +108,7 @@ class _SearchFeedState extends State<SearchFeed> {
       if (show != showTop) setState(() => showTop = show);
       if (p.viewportDimension > 0 &&
           p.extentAfter <= math.max(200, p.viewportDimension * .55)) {
-        m.loadMore();
+        m.loadMore(alongsideDetail: widget.alongsideDetail);
       }
     });
   }
@@ -161,7 +163,7 @@ class _SearchFeedState extends State<SearchFeed> {
             cu.CupertinoSliverRefreshControl(onRefresh: m.reload),
           ...widget.slivers,
           if (m.searched && m.hits.isNotEmpty && !m.byId && m.error.isEmpty)
-            SliverToBoxAdapter(child: _Continuation(m)),
+            SliverToBoxAdapter(child: _Continuation(m, widget.alongsideDetail)),
           if (widget.bottomPadding > 0)
             SliverToBoxAdapter(child: SizedBox(height: widget.bottomPadding)),
         ],
@@ -232,7 +234,8 @@ class _SearchFeedState extends State<SearchFeed> {
 }
 
 class _Continuation extends StatelessWidget {
-  const _Continuation(this.m);
+  const _Continuation(this.m, this.alongsideDetail);
+  final bool alongsideDetail;
   final AppModel m;
 
   @override
@@ -244,7 +247,7 @@ class _Continuation extends StatelessWidget {
       status = Notice(
         m.moreError,
         error: true,
-        retry: () => m.loadMore(retry: true),
+        retry: () => m.loadMore(retry: true, alongsideDetail: alongsideDetail),
       );
     } else if (m.loadingMore) {
       status = Wrap(
@@ -256,7 +259,11 @@ class _Continuation extends StatelessWidget {
         ],
       );
     } else if (m.hasNext) {
-      status = action(c, '加载更多', m.loadMore);
+      status = action(
+        c,
+        '加载更多',
+        () => m.loadMore(alongsideDetail: alongsideDetail),
+      );
     } else {
       status = Text(
         '已显示全部 ${m.hits.length} 项',

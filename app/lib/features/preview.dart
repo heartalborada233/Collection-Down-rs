@@ -15,6 +15,8 @@ import '../core/bridge/api.dart' as api;
 import '../core/model.dart';
 import 'video_sources.dart';
 import '../platforms/controls.dart';
+import '../platforms/linux/preview.dart';
+import '../platforms/linux/theme.dart';
 import '../platforms/ios/views.dart' show IosPreviewWindow;
 import '../platforms/ios/video.dart';
 import '../platforms/macos/views.dart' show MacPreviewWindow;
@@ -95,7 +97,10 @@ Future<void> showPreview(
   final siblings = resource?.assets;
   final index = siblings?.indexOf(asset) ?? -1;
   final gallery =
-      windows(c) && siblings != null && siblings.length > 1 && index >= 0;
+      (windows(c) || breeze(c)) &&
+      siblings != null &&
+      siblings.length > 1 &&
+      index >= 0;
   return _present(
     c,
     gallery
@@ -131,7 +136,14 @@ Future<void> _present(BuildContext c, Widget view, {double? aspectRatio}) {
     );
   }
   final isApple = appleDesktop(c) || applePhone(c);
-  final isBreeze = breeze(c);
+  if (breeze(c)) {
+    return showBreezeDialog<void>(
+      context: c,
+      maxWidth: 962,
+      maxHeight: 626,
+      builder: (_) => view,
+    );
+  }
   final reduced = MediaQuery.disableAnimationsOf(c);
   return Navigator.of(c, rootNavigator: true).push<void>(
     PageRouteBuilder(
@@ -140,31 +152,23 @@ Future<void> _present(BuildContext c, Widget view, {double? aspectRatio}) {
           ? Duration.zero
           : isApple
           ? const Duration(milliseconds: 240)
-          : isBreeze
-          ? const Duration(milliseconds: 160)
           : const Duration(milliseconds: 250),
       reverseTransitionDuration: reduced
           ? Duration.zero
           : isApple
           ? const Duration(milliseconds: 200)
-          : isBreeze
-          ? const Duration(milliseconds: 130)
           : const Duration(milliseconds: 180),
       transitionsBuilder: (_, a, _, child) {
         final curve = CurvedAnimation(
           parent: a,
-          curve: isApple || isBreeze
+          curve: isApple
               ? Curves.easeOutCubic
               : const Cubic(0.05, 0.7, 0.1, 1.0),
-          reverseCurve: isApple || isBreeze
+          reverseCurve: isApple
               ? Curves.easeInCubic
               : const Cubic(0.3, 0.0, 0.8, 0.15),
         );
-        final beginScale = isApple
-            ? 0.94
-            : isBreeze
-            ? 0.97
-            : 0.95;
+        final beginScale = isApple ? 0.94 : 0.95;
         return FadeTransition(
           opacity: curve,
           child: ScaleTransition(
@@ -247,6 +251,7 @@ class _ViewerState extends State<_Viewer> {
   bool animated = false, playing = true, recovering = false;
   bool retryPending = false, multiFrame = false;
   final transform = TransformationController();
+  late final _breezeVideo = GlobalKey<VideoState>();
   late final VideoSources sources;
   String get ext => p.extension(widget.name).toLowerCase();
   @override
@@ -419,6 +424,17 @@ class _ViewerState extends State<_Viewer> {
       return IosVideo(native, onFailed: () => openMediaKit(native));
     }
     if (controller != null) {
+      if (breeze(context)) {
+        return Video(
+          key: _breezeVideo,
+          controller: controller!,
+          controls: (state) => Builder(
+            builder: (c) => isFullscreen(c)
+                ? AdaptiveVideoControls(state)
+                : const SizedBox.shrink(),
+          ),
+        );
+      }
       return win
           ? Video(
               controller: controller!,
@@ -541,28 +557,28 @@ class _ViewerState extends State<_Viewer> {
         child: content(),
       );
     }
-    final isBreeze = breeze(c);
-    final zoomable = controller == null && error == null && path != null;
-    void zoom(double factor) {
-      final current = transform.value.entry(0, 0).abs();
-      final target = (current * factor).clamp(0.5, 10.0) / current;
-      transform.value = transform.value.clone()
-        ..scaleByDouble(target, target, 1, 1);
+    if (breeze(c)) {
+      final image = controller == null && error == null && path != null;
+      return BreezePreview(
+        name: p.basename(widget.name),
+        previous: widget.onPrev,
+        next: widget.onNext,
+        counter: widget.counter,
+        transform: transform,
+        playing: playing,
+        zoomable: image,
+        player: controller != null && error == null ? player : null,
+        fullscreen: () => _breezeVideo.currentState?.enterFullscreen(),
+        toggle: image && (animated || multiFrame || ext == '.json')
+            ? () => setState(() => playing = !playing)
+            : null,
+        child: content(),
+      );
     }
-
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): () =>
             Navigator.maybePop(c),
-        if (isBreeze && zoomable)
-          const SingleActivator(LogicalKeyboardKey.equal, control: true): () =>
-              zoom(1.25),
-        if (isBreeze && zoomable)
-          const SingleActivator(LogicalKeyboardKey.minus, control: true): () =>
-              zoom(0.8),
-        if (isBreeze && zoomable)
-          const SingleActivator(LogicalKeyboardKey.digit0, control: true): () =>
-              transform.value = Matrix4.identity(),
       },
       child: Focus(
         autofocus: true,
@@ -585,26 +601,9 @@ class _ViewerState extends State<_Viewer> {
                   tooltip: playing ? '暂停' : '播放',
                   icon: Icon(playing ? Icons.pause : Icons.play_arrow),
                 ),
-              if (isBreeze && zoomable) ...[
-                IconButton(
-                  onPressed: () => zoom(0.8),
-                  tooltip: '缩小',
-                  icon: const Icon(Icons.zoom_out),
-                ),
-                TextButton(
-                  onPressed: () => transform.value = Matrix4.identity(),
-                  style: TextButton.styleFrom(foregroundColor: Colors.white),
-                  child: const Text('100%'),
-                ),
-                IconButton(
-                  onPressed: () => zoom(1.25),
-                  tooltip: '放大',
-                  icon: const Icon(Icons.zoom_in),
-                ),
-              ],
             ],
           ),
-          body: !isBreeze && controller != null && error == null
+          body: controller != null && error == null
               ? content()
               : SafeArea(child: content()),
         ),

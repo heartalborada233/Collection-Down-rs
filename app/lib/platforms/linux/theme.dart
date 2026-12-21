@@ -43,9 +43,11 @@ class BreezePalette {
   final Color warning;
   final Color negative;
 
-  static BreezePalette of(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    if (dark) {
+  static BreezePalette of(BuildContext context) =>
+      forBrightness(Theme.of(context).brightness);
+
+  static BreezePalette forBrightness(Brightness brightness) {
+    if (brightness == Brightness.dark) {
       return const BreezePalette(
         dark: true,
         window: Color(0xFF2A2E32),
@@ -114,12 +116,14 @@ class BreezeToolButton extends StatefulWidget {
 class _BreezeToolButtonState extends State<BreezeToolButton> {
   bool _hovered = false;
   bool _pressed = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
     final pal = BreezePalette.of(context);
     final enabled = widget.onPressed != null;
-    final showFrame = enabled && (_hovered || _pressed || widget.bordered);
+    final showFrame =
+        enabled && (_hovered || _pressed || _focused || widget.bordered);
     final bg = !enabled
         ? Colors.transparent
         : _pressed
@@ -129,7 +133,7 @@ class _BreezeToolButtonState extends State<BreezeToolButton> {
         : (widget.backgroundColor ?? Colors.transparent);
     final borderColor = !enabled
         ? Colors.transparent
-        : (_hovered || _pressed)
+        : (_hovered || _pressed || _focused)
         ? pal.focusBorder
         : widget.bordered
         ? pal.border
@@ -149,13 +153,11 @@ class _BreezeToolButtonState extends State<BreezeToolButton> {
             _hovered = false;
             _pressed = false;
           }),
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
-            onTapCancel: enabled
-                ? () => setState(() => _pressed = false)
-                : null,
-            onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+          child: InkWell(
+            onFocusChange: (value) => setState(() => _focused = value),
+            onHighlightChanged: (value) => setState(() => _pressed = value),
+            canRequestFocus: enabled,
+            borderRadius: BorderRadius.circular(BreezePalette.controlRadius),
             onTap: widget.onPressed,
             child: Opacity(
               opacity: enabled ? 1.0 : 0.45,
@@ -199,17 +201,17 @@ class BreezeBadge extends StatelessWidget {
     return Container(
       constraints: const BoxConstraints(minWidth: 18, minHeight: 16),
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-      alignment: Alignment.center,
       decoration: BoxDecoration(
         color: pal.accentButton,
         borderRadius: BorderRadius.circular(BreezePalette.controlRadius),
       ),
       child: Text(
         count > 99 ? '99+' : '$count',
-        style: const TextStyle(
+        textAlign: TextAlign.center,
+        style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w600,
-          color: Colors.white,
+          color: Theme.of(context).colorScheme.onPrimary,
           height: 1.1,
         ),
       ),
@@ -296,37 +298,39 @@ Future<T?> showBreezeDialog<T>({
   double maxWidth = 460,
   double maxHeight = 560,
 }) {
-  final pal = BreezePalette.of(context);
   return showDialog<T>(
     context: context,
     barrierDismissible: true,
-    builder: (d) => CallbackShortcuts(
-      bindings: {
-        const SingleActivator(LogicalKeyboardKey.escape): () =>
-            Navigator.maybePop(d),
-      },
-      child: Focus(
-        autofocus: true,
-        child: Dialog(
-          backgroundColor: pal.window,
-          surfaceTintColor: Colors.transparent,
-          elevation: 6,
-          insetPadding: const EdgeInsets.all(24),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(BreezePalette.dialogRadius),
-            side: BorderSide(color: pal.border, width: 1),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: maxWidth,
-              maxHeight: maxHeight,
+    builder: (d) {
+      final pal = BreezePalette.of(d);
+      return CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              Navigator.maybePop(d),
+        },
+        child: Focus(
+          autofocus: true,
+          child: Dialog(
+            backgroundColor: pal.window,
+            surfaceTintColor: Colors.transparent,
+            elevation: 6,
+            insetPadding: const EdgeInsets.all(24),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(BreezePalette.dialogRadius),
+              side: BorderSide(color: pal.border, width: 1),
             ),
-            child: builder(d),
+            clipBehavior: Clip.antiAlias,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: maxWidth,
+                maxHeight: maxHeight,
+              ),
+              child: builder(d),
+            ),
           ),
         ),
-      ),
-    ),
+      );
+    },
   );
 }
 
@@ -338,67 +342,69 @@ Future<bool> showBreezeConfirmDialog(
   String cancel = '取消',
   bool destructive = false,
 }) async {
-  final pal = BreezePalette.of(context);
   final result = await showBreezeDialog<bool>(
     context: context,
     maxWidth: 420,
-    builder: (d) => Padding(
-      padding: const EdgeInsets.all(18),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(
-                destructive
-                    ? Icons.warning_amber_rounded
-                    : Icons.help_outline,
-                size: 22,
-                color: destructive ? pal.negative : pal.accentButton,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: pal.text,
+    builder: (d) {
+      final pal = BreezePalette.of(d);
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  destructive
+                      ? Icons.warning_amber_rounded
+                      : Icons.help_outline,
+                  size: 22,
+                  color: destructive ? pal.negative : pal.accentButton,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: pal.text,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            explanation,
-            style: TextStyle(fontSize: 13, color: pal.secondaryText),
-          ),
-          const SizedBox(height: 18),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              OutlinedButton(
-                onPressed: () => Navigator.pop(d, false),
-                child: Text(cancel),
-              ),
-              const SizedBox(width: 8),
-              FilledButton(
-                style: destructive
-                    ? FilledButton.styleFrom(
-                        backgroundColor: pal.negative,
-                        foregroundColor: Colors.white,
-                      )
-                    : null,
-                onPressed: () => Navigator.pop(d, true),
-                child: Text(confirm),
-              ),
-            ],
-          ),
-        ],
-      ),
-    ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              explanation,
+              style: TextStyle(fontSize: 13, color: pal.secondaryText),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                OutlinedButton(
+                  onPressed: () => Navigator.pop(d, false),
+                  child: Text(cancel),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  style: destructive
+                      ? FilledButton.styleFrom(
+                          backgroundColor: pal.negative,
+                          foregroundColor: Colors.white,
+                        )
+                      : null,
+                  onPressed: () => Navigator.pop(d, true),
+                  child: Text(confirm),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    },
   );
   return result ?? false;
 }

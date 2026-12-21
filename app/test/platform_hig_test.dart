@@ -165,6 +165,54 @@ void main() {
     TargetPlatform.linux,
     TargetPlatform.windows,
   ]) {
+    testWidgets('$target aggregates downloads by root even in wide windows', (
+      tester,
+    ) async {
+      final other = TaskView(
+        id: '99',
+        path: '',
+        uri: '',
+        relative: '装扮-777/组件/头像.png',
+        state: 'done',
+        error: '',
+        speed: 0,
+        total: 1024,
+        written: 1024,
+        created: 12345679,
+        frame: 0,
+        frames: 0,
+        fraction: 1,
+      );
+      final m = await _mountPlatform(
+        tester,
+        target: target,
+        size: target == TargetPlatform.android || target == TargetPlatform.iOS
+            ? const Size(375, 812)
+            : const Size(1440, 900),
+        records: [task(1, 'running'), other, task(2, 'failed')],
+      );
+      m.navigate(1);
+      await redraw(tester);
+      final first = find.text('收藏集-12345');
+      final second = find.text('装扮-777');
+      expect(first, findsOneWidget);
+      expect(second, findsOneWidget);
+      expect(find.byType(DownloadFileInfo), findsNothing);
+      await tester.tap(first);
+      await redraw(tester);
+      expect(find.byType(DownloadFileInfo), findsNWidgets(2));
+      expect(find.text('头像.png'), findsNothing);
+      tester.view.physicalSize = const Size(1920, 1080);
+      await redraw(tester);
+      expect(find.byType(DownloadFileInfo), findsNWidgets(2));
+      await tester.tap(first);
+      await redraw(tester);
+      expect(find.byType(DownloadFileInfo), findsNothing);
+      await tester.tap(second);
+      await redraw(tester);
+      expect(find.byType(DownloadFileInfo), findsOneWidget);
+      expect(find.text('头像.png'), findsOneWidget);
+    });
     testWidgets('$target compact downloads and settings survive resizing', (
       tester,
     ) async {

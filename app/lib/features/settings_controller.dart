@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/legacy.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../core/bridge/api.dart' as api;
 import '../core/model.dart';
@@ -80,6 +82,17 @@ class SettingsController extends ChangeNotifier {
         cacheSize = '无法读取缓存';
         notifyListeners();
       }
+    }
+  }
+
+  Future<void> restoreDesktopDirectory() async {
+    try {
+      final base =
+          await getDownloadsDirectory() ??
+          await getApplicationSupportDirectory();
+      if (!_disposed) _update(directory: p.join(base.path, 'Collection Down'));
+    } catch (error) {
+      if (!_disposed) model.tell(readable(error), failed: true);
     }
   }
 
