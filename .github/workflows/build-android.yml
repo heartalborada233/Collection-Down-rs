@@ -8,6 +8,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+        env:
+          # Kotlin's incremental cache needs plugin sources on the same drive as the checkout.
+          PUB_CACHE: ${{ runner.temp }}\pub-cache
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
