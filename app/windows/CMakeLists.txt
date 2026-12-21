@@ -55,11 +55,18 @@ add_subdirectory("runner")
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
+if(FLUTTER_TARGET_PLATFORM STREQUAL "windows-arm64")
+  set(RUST_TARGET aarch64-pc-windows-msvc)
+elseif(FLUTTER_TARGET_PLATFORM STREQUAL "windows-x64")
+  set(RUST_TARGET x86_64-pc-windows-msvc)
+else()
+  message(FATAL_ERROR "Unknown Flutter target: ${FLUTTER_TARGET_PLATFORM}")
+endif()
+
+# Older ARM64 builds cached OFF and built the no-video stub.
+set(MEDIA_KIT_LIBS_AVAILABLE ON CACHE BOOL "Build the Windows D3D11 renderer" FORCE)
 include(flutter/generated_plugins.cmake)
 
-# The pinned ANGLE bundle includes an unused debug zlib build. Neither
-# ANGLE nor libmpv imports it. Avoid shipping dependencies on the debug CRT.
-list(FILTER PLUGIN_BUNDLED_LIBRARIES EXCLUDE REGEX "/ANGLE/zlib[.]dll$")
 if(MSVC)
   set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
   include(InstallRequiredSystemLibraries)
@@ -72,13 +79,13 @@ get_filename_component(COLLECTION_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOL
 set(RUST_MODE "$<IF:$<CONFIG:Debug>,debug,release>")
 add_custom_target(collection_bridge ALL
   COMMAND cargo build --locked -p collection_bridge
-          --target x86_64-pc-windows-msvc --target-dir "${COLLECTION_ROOT}/target"
+          --target ${RUST_TARGET} --target-dir "${COLLECTION_ROOT}/target"
           "$<$<NOT:$<CONFIG:Debug>>:--release>"
   WORKING_DIRECTORY "${COLLECTION_ROOT}"
   COMMAND_EXPAND_LISTS VERBATIM)
 add_dependencies(${BINARY_NAME} collection_bridge)
 list(APPEND PLUGIN_BUNDLED_LIBRARIES
-  "${COLLECTION_ROOT}/target/x86_64-pc-windows-msvc/${RUST_MODE}/collection_bridge.dll")
+  "${COLLECTION_ROOT}/target/${RUST_TARGET}/${RUST_MODE}/collection_bridge.dll")
 
 
 # === Installation ===

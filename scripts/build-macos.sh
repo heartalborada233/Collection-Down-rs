@@ -31,6 +31,12 @@ fi
 # successfully if Xcode dead-strips the Rust bridge from either slice.
 for arch in arm64 x86_64; do
   lipo "$executable" -verify_arch "$arch"
+  # SwiftPM may silently build media_kit_video's stub without its sibling SDK.
+  imports=$(xcrun nm -arch "$arch" -u "$executable" | awk '{print $NF}')
+  if ! grep -Fxq '_mpv_render_context_create' <<<"$imports"; then
+    echo "Missing native video renderer on $arch (check media_kit_libs_macos_video)" >&2
+    exit 1
+  fi
   exports=$(xcrun dyld_info -arch "$arch" -exports "$executable" | awk '{print $2}')
   for symbol in frb_get_rust_content_hash store_dart_post_cobject frb_init_frb_dart_api_dl \
                 frb_create_shutdown_callback frb_pde_ffi_dispatcher_primary frb_pde_ffi_dispatcher_sync; do

@@ -21,6 +21,7 @@ import 'core/bridge/frb_generated.dart';
 import 'core/bridge/api.dart' as api;
 import 'core/model.dart';
 import 'platforms/windows/shell.dart';
+import 'platforms/windows/playback_check.dart';
 import 'platforms/windows/focus_cues.dart';
 import 'platforms/windows/scrolling.dart';
 import 'platforms/windows/appearance.dart';
@@ -66,6 +67,9 @@ Future<void> main(List<String> arguments) async {
           : null,
     );
     MediaKit.ensureInitialized();
+    if (Platform.isWindows && arguments.contains('--verify-playback')) {
+      await checkWindowsPlayback();
+    }
     final data = Platform.isAndroid
         ? (await platform.invokeMethod<String>('data'))!
         : (await getApplicationSupportDirectory()).path;

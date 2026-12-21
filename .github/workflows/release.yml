@@ -17,20 +17,25 @@ jobs:
     uses: ./.github/workflows/build-ios.yml
   linux:
     uses: ./.github/workflows/build-linux.yml
+  tui:
+    uses: ./.github/workflows/build-tui.yml
   draft:
-    needs: [test, windows, android, macos, ios, linux]
+    needs: [test, windows, android, macos, ios, linux, tui]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          path: dist
-          merge-multiple: true
+          path: artifacts
+      - run: python3 scripts/stage-release.py artifacts dist
       - working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum *.zip *.apk *.AppImage *.tar.gz > SHA256SUMS
+          sha256sum --check --strict SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes ./*
 

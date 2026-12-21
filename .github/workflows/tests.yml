@@ -12,6 +12,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
+      - name: Check playback evidence and dry-run release admission
+        if: runner.os == 'Linux'
+        run: |
+          dart analyze scripts/check-playback.dart
+          python3 scripts/test-playback.py -v
+          python3 scripts/test-release.py -v
       - name: Run offline Rust tests
         run: cargo test --locked --workspace -- --skip 'bili::core::tests::'
       - if: runner.os == 'Linux'
