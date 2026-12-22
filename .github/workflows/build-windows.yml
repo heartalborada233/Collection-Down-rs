@@ -3,28 +3,7 @@ on: [workflow_call, workflow_dispatch]
 permissions:
   contents: read
 jobs:
-  package:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: x64
-            runner: windows-latest
-          - arch: arm64
-            runner: windows-11-arm
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup
-      - if: matrix.arch == 'arm64'
-        run: rustup target add aarch64-pc-windows-msvc
-      - run: ./scripts/build-gui.ps1 -Platform windows -WindowsArch ${{ matrix.arch }} -SkipPubGet
-      - name: Verify D3D11 and software playback from the final ZIP
-        run: ./scripts/test-windows-playback.ps1 -Arch ${{ matrix.arch }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-${{ matrix.arch }}
-          path: dist/*-windows-${{ matrix.arch }}.*
-          if-no-files-found: error
-          retention-days: 14
-
+  build:
+    uses: ./.github/workflows/build.yml
+    with:
+      windows: true

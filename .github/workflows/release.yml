@@ -15,29 +15,19 @@ jobs:
           persist-credentials: false
       - id: check
         run: python3 scripts/stage-release.py --check-tag "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
-  test:
+  build:
     needs: version
-    uses: ./.github/workflows/tests.yml
-  windows:
-    needs: version
-    uses: ./.github/workflows/build-windows.yml
-  android:
-    needs: version
-    uses: ./.github/workflows/build-android.yml
-  macos:
-    needs: version
-    uses: ./.github/workflows/build-macos.yml
-  ios:
-    needs: version
-    uses: ./.github/workflows/build-ios.yml
-  linux:
-    needs: version
-    uses: ./.github/workflows/build-linux.yml
-  tui:
-    needs: version
-    uses: ./.github/workflows/build-tui.yml
+    uses: ./.github/workflows/build.yml
+    with:
+      test: true
+      tui: true
+      windows: true
+      linux: true
+      android: true
+      macos: true
+      ios: true
   draft:
-    needs: [version, test, windows, android, macos, ios, linux, tui]
+    needs: [version, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -39,6 +39,10 @@ jobs:
               - '.cargo/**'
               - '.github/workflows/ci.yml'
               - '.github/workflows/build-tui.yml'
+              - '.github/workflows/apple.yml'
+              - '.github/workflows/build.yml'
+              - '.github/actions/setup/**'
+              - '.github/actions/package-tui/**'
               - '.github/workflows/release.yml'
       - uses: dorny/paths-filter@v3
         id: filter
@@ -95,29 +99,14 @@ jobs:
               - '!app/lib/platforms/macos/**'
               - '!app/ios/**'
               - '!app/lib/platforms/ios/**'
-  test:
-    uses: ./.github/workflows/tests.yml
-  windows:
+  build:
     needs: changes
-    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'windows') || github.event_name != 'workflow_dispatch' && needs.changes.outputs.windows == 'true'
-    uses: ./.github/workflows/build-windows.yml
-  android:
-    needs: changes
-    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'android') || github.event_name != 'workflow_dispatch' && needs.changes.outputs.android == 'true'
-    uses: ./.github/workflows/build-android.yml
-  macos:
-    needs: changes
-    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'macos') || github.event_name != 'workflow_dispatch' && needs.changes.outputs.macos == 'true'
-    uses: ./.github/workflows/build-macos.yml
-  ios:
-    needs: changes
-    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'ios') || github.event_name != 'workflow_dispatch' && needs.changes.outputs.ios == 'true'
-    uses: ./.github/workflows/build-ios.yml
-  linux:
-    needs: changes
-    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'linux') || github.event_name != 'workflow_dispatch' && needs.changes.outputs.linux == 'true'
-    uses: ./.github/workflows/build-linux.yml
-  tui:
-    needs: changes
-    if: github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'tui') || github.event_name != 'workflow_dispatch' && needs.changes.outputs.tui == 'true'
-    uses: ./.github/workflows/build-tui.yml
+    uses: ./.github/workflows/build.yml
+    with:
+      test: true
+      tui: ${{ github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'tui') || github.event_name != 'workflow_dispatch' && needs.changes.outputs.tui == 'true' }}
+      windows: ${{ github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'windows') || github.event_name != 'workflow_dispatch' && needs.changes.outputs.windows == 'true' }}
+      linux: ${{ github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'linux') || github.event_name != 'workflow_dispatch' && needs.changes.outputs.linux == 'true' }}
+      android: ${{ github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'android') || github.event_name != 'workflow_dispatch' && needs.changes.outputs.android == 'true' }}
+      macos: ${{ github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'macos') || github.event_name != 'workflow_dispatch' && needs.changes.outputs.macos == 'true' }}
+      ios: ${{ github.event_name == 'workflow_dispatch' && (inputs.platform == 'all' || inputs.platform == 'ios') || github.event_name != 'workflow_dispatch' && needs.changes.outputs.ios == 'true' }}

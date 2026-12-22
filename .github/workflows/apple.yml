@@ -1,0 +1,63 @@
+name: Apple
+on:
+  workflow_call:
+    inputs:
+      test:
+        type: boolean
+        default: false
+      tui:
+        type: boolean
+        default: false
+      macos:
+        type: boolean
+        default: false
+      ios:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  apple:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        id: setup
+      # Keep independent builds running after a failed test or sibling build.
+      - name: Run macOS tests
+        if: inputs.test
+        uses: ./.github/actions/run-tests
+      - name: Build and upload macOS TUI (x64)
+        if: "!cancelled() && steps.setup.outcome == 'success' && inputs.tui"
+        uses: ./.github/actions/package-tui
+        env:
+          TARGET: x86_64-apple-darwin
+          PLATFORM: macos-x64
+      - name: Build and upload macOS TUI (arm64)
+        if: "!cancelled() && steps.setup.outcome == 'success' && inputs.tui"
+        uses: ./.github/actions/package-tui
+        env:
+          TARGET: aarch64-apple-darwin
+          PLATFORM: macos-arm64
+      - name: Build macos
+        id: macos
+        if: "!cancelled() && steps.setup.outcome == 'success' && inputs.macos"
+        run: bash scripts/build-macos.sh
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && steps.macos.outcome == 'success'"
+        with:
+          name: macos
+          path: dist/*-macos-universal.zip
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build ios
+        id: ios
+        if: "!cancelled() && steps.setup.outcome == 'success' && inputs.ios"
+        run: bash scripts/build-ios.sh
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && steps.ios.outcome == 'success'"
+        with:
+          name: ios
+          path: dist/*-ios-*.zip
+          if-no-files-found: error
+          retention-days: 14

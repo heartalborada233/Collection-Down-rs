@@ -1,0 +1,161 @@
+name: Platform builds
+on:
+  workflow_call:
+    inputs:
+      test:
+        type: boolean
+        default: false
+      tui:
+        type: boolean
+        default: false
+      windows:
+        type: boolean
+        default: false
+      linux:
+        type: boolean
+        default: false
+      android:
+        type: boolean
+        default: false
+      macos:
+        type: boolean
+        default: false
+      ios:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  apple:
+    if: inputs.test || inputs.tui || inputs.macos || inputs.ios
+    uses: ./.github/workflows/apple.yml
+    with:
+      test: ${{ inputs.test }}
+      tui: ${{ inputs.tui }}
+      macos: ${{ inputs.macos }}
+      ios: ${{ inputs.ios }}
+
+  windows:
+    if: inputs.test || inputs.tui || inputs.windows
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.windows && '["x64","arm64"]' || '["x64"]') }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'windows-11-arm' || 'windows-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        id: setup
+      - if: inputs.test && matrix.arch == 'x64'
+        uses: ./.github/actions/run-tests
+      - name: Build and upload Windows TUI (x64)
+        if: "!cancelled() && steps.setup.outcome == 'success' && inputs.tui && matrix.arch == 'x64'"
+        uses: ./.github/actions/package-tui
+        env:
+          TARGET: x86_64-pc-windows-msvc
+          PLATFORM: windows-x64
+      - name: Build and upload Windows TUI (arm64)
+        if: "!cancelled() && steps.setup.outcome == 'success' && inputs.tui && matrix.arch == 'x64'"
+        uses: ./.github/actions/package-tui
+        env:
+          TARGET: aarch64-pc-windows-msvc
+          PLATFORM: windows-arm64
+      - name: Build Windows GUI
+        id: gui
+        if: "!cancelled() && steps.setup.outcome == 'success' && inputs.windows"
+        run: |
+          if ('${{ matrix.arch }}' -eq 'arm64') {
+            rustup target add aarch64-pc-windows-msvc
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          ./scripts/build-gui.ps1 -Platform windows -WindowsArch ${{ matrix.arch }} -SkipPubGet
+      - name: Verify D3D11 and software playback from the final ZIP
+        id: playback
+        if: "!cancelled() && steps.gui.outcome == 'success'"
+        run: ./scripts/test-windows-playback.ps1 -Arch ${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && steps.playback.outcome == 'success'"
+        with:
+          name: windows-${{ matrix.arch }}
+          path: |
+            dist/*-windows-${{ matrix.arch }}.*
+            !dist/*-tui-windows-${{ matrix.arch }}.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  linux:
+    if: inputs.test || inputs.tui || inputs.linux || inputs.android
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON((inputs.linux || inputs.tui) && '["x64","arm64"]' || '["x64"]') }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        id: setup
+      - if: inputs.test && matrix.arch == 'x64'
+        uses: ./.github/actions/run-tests
+      - name: Build and upload Linux TUI (GNU)
+        if: "!cancelled() && steps.setup.outcome == 'success' && inputs.tui"
+        uses: ./.github/actions/package-tui
+        env:
+          TARGET: ${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}-unknown-linux-gnu
+          PLATFORM: linux-${{ matrix.arch }}-gnu
+      - name: Build and upload Linux TUI (musl)
+        if: "!cancelled() && steps.setup.outcome == 'success' && inputs.tui"
+        uses: ./.github/actions/package-tui
+        env:
+          TARGET: ${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}-unknown-linux-musl
+          PLATFORM: linux-${{ matrix.arch }}-musl
+      - name: Build Linux GUI
+        id: gui
+        if: "!cancelled() && steps.setup.outcome == 'success' && inputs.linux"
+        run: bash scripts/build-linux.sh
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && steps.gui.outcome == 'success'"
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist/*-linux-${{ matrix.arch }}.*
+          if-no-files-found: error
+          retention-days: 14
+
+      # Termux and both APKs share the same NDK and cargo-ndk installation.
+      - uses: actions/setup-java@v4
+        id: java
+        if: "!cancelled() && steps.setup.outcome == 'success' && matrix.arch == 'x64' && (inputs.android || inputs.tui)"
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+        id: sdk
+        if: "!cancelled() && steps.java.outcome == 'success'"
+        with:
+          packages: 'platform-tools ndk;27.3.13750724 cmake;3.22.1'
+      - name: Install cargo-ndk
+        id: ndk
+        if: "!cancelled() && steps.sdk.outcome == 'success'"
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Build and upload Termux TUI
+        if: "!cancelled() && matrix.arch == 'x64' && steps.ndk.outcome == 'success' && inputs.tui"
+        uses: ./.github/actions/package-tui
+        env:
+          TARGET: aarch64-linux-android
+          PLATFORM: android-termux-arm64
+      - name: Install Android Rust targets
+        id: targets
+        if: "!cancelled() && steps.ndk.outcome == 'success' && inputs.android"
+        run: rustup target add aarch64-linux-android x86_64-linux-android
+      - name: Build and validate both APKs
+        id: apk
+        if: "!cancelled() && steps.targets.outcome == 'success'"
+        shell: pwsh
+        run: ./scripts/build-gui.ps1 -Platform android -AndroidAbi both -SkipPubGet
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled() && matrix.arch == 'x64' && steps.apk.outcome == 'success'"
+        with:
+          name: android
+          path: dist/*-android-*.apk*
+          if-no-files-found: error
+          retention-days: 14

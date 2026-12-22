@@ -1,0 +1,45 @@
+name: package-tui
+description: package-tui on the current runner
+runs:
+  using: composite
+  steps:
+    - name: Prepare target
+      shell: bash
+      run: |
+        rustup target add "$TARGET"
+        if [[ "$TARGET" == *-musl ]]; then
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          echo "CC_${TARGET//-/_}=musl-gcc" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_$(echo "$TARGET" | tr 'a-z-' 'A-Z_')_LINKER=musl-gcc" >> "$GITHUB_ENV"
+        fi
+    - name: Build Termux binary
+      if: env.TARGET == 'aarch64-linux-android'
+      shell: bash
+      run: |
+        export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
+        cargo ndk -t arm64-v8a --platform 29 build --release --locked --package collection-down-rs
+    - name: Build desktop binary
+      if: env.TARGET != 'aarch64-linux-android'
+      shell: bash
+      run: cargo build --release --locked -p collection-down-rs --target "$TARGET"
+    - name: Package TUI
+      shell: bash
+      run: |
+        version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "collection-down-rs") | .version' | tr -d '\r')
+        base="dist/Collection-Down-$version-tui-$PLATFORM"
+        dir="target/$TARGET/release"
+        mkdir -p dist
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          export ZIP_PATH="$base.zip"
+          pwsh -NoProfile -Command 'Compress-Archive -Path "target/$env:TARGET/release/collection-down-rs.exe" -DestinationPath $env:ZIP_PATH'
+        else
+          test -x "$dir/collection-down-rs"
+          tar -czf "$base.tar.gz" -C "$dir" collection-down-rs
+        fi
+    - uses: actions/upload-artifact@v4
+      with:
+        name: tui-${{ env.PLATFORM }}
+        path: dist/*-tui-${{ env.PLATFORM }}.*
+        if-no-files-found: error
+        retention-days: 14
